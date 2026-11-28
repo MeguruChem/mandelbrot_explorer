@@ -290,6 +290,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <p class="note">4ピクセルおきの格子点だけ計算し、各点の「集合までの推定距離」の円がマス全体を覆うとき（＝マスの中に集合がなさそうなとき）だけ、中を補間します。補間は色の元の値ではなく、集合の外側でなめらかな「ポテンシャル」の上で行います。標準は推定距離そのもの、軽量はその4倍の円で判定します。自動ズーム中は格子点だけ計算して、なめらかに埋めます。</p>
         </div>
         <hr>
+        <label class="check" for="powerSave">
+          <input type="checkbox" id="powerSave">
+          <span>省電力（スマホ向け）
+            <small>計算に使うスレッドを3つまでにし、画面の更新を毎秒30回に抑え、ダイブの先読みも短くします。発熱と電池の消費が減るかわりに、少し遅くなります。</small>
+          </span>
+        </label>
+        <hr>
         <label class="check" for="useWasm">
           <input type="checkbox" id="useWasm" checked>
           <span>WebAssemblyで計算する
@@ -927,6 +934,12 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   let effSpeed = 0, renderEma = 0;
   let useWasm = typeof WebAssembly === 'object', wasmUsed = false;
   let quality = 'std', useInterior = false, useSimd = true, simdUsed = false;
+  // power saving: on by default on touch devices (phones get hot running every core flat out)
+  let powerSave = false;
+  try {
+    const ps = localStorage.getItem('mb.power');
+    powerSave = ps ? ps === '1' : window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(max-width: 640px)').matches;
+  } catch (_) { powerSave = false; }
   try {
     const q = localStorage.getItem('mb.quality');
     if (q === 'exact' || q === 'std' || q === 'lite') quality = q;
@@ -955,31 +968,36 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
   function maxIterFor(zoom) {
     const r = iterRule(zoom);
-    const base = useAutoIter && autoIter ? autoIter : r.formula;
+    // while zooming the view changes every frame, so the depth rule is used as is
+    const base = useAutoIter && autoIter && !autozoom ? autoIter : r.formula;
     return Math.round(iterMult * Math.max(base, r.floor));
   }
-  // for exponential-map rows, which run ahead of the view: never below the depth rule
+  // for exponential-map rows, which run ahead of the view: the depth rule
   function expIterFor(zoom) {
     const r = iterRule(zoom);
-    return Math.round(iterMult * Math.max(r.formula, r.floor, useAutoIter ? autoIter : 0));
+    return Math.round(iterMult * Math.max(r.formula, r.floor));
   }
-  // After a picture: if many escaped pixels needed nearly the whole limit, structure is being
-  // cut off, so double it; otherwise shrink toward what was actually used (with hysteresis).
+  // After a still picture: if more than 1% of the screen escaped only in the top half of the
+  // limit, visible structure is being cut off, so double it; if the limit is far above what was
+  // used, lower it (with hysteresis). Near the boundary escape times have a long tail, so the
+  // result is kept between 1/4 and 8 times the depth rule to stop it running away.
   // Returns true when the limit went up, so the caller can redraw.
   function adaptIter() {
-    if (!useAutoIter) return false;
+    if (!useAutoIter || renderParams.quick) return false;
     const cur = renderParams.maxIter;
-    let esc = 0, near = 0, maxEsc = 0;
+    let all = 0, esc = 0, near = 0, maxEsc = 0;
     for (let i = 0; i < vals.length; i += 7) {
       const v = vals[i];
-      if (v >= 0) { esc++; if (v > maxEsc) maxEsc = v; if (v > 0.85 * cur) near++; }
+      all++;
+      if (v >= 0) { esc++; if (v > maxEsc) maxEsc = v; if (v > 0.5 * cur) near++; }
     }
     if (esc < 50) return false;
     let next = cur;
-    if (near > esc * 0.002) next = cur * 2;
+    if (near > all * 0.01) next = cur * 2;
     else if (maxEsc * 1.3 + 200 < cur * 0.6) next = Math.max(maxEsc * 1.3 + 200, cur / 1.5, 200);
-    autoIter = Math.min(5e7, next / iterMult);
-    return next > cur * 1.05;
+    const rule = iterRule(zoomOf()).formula;
+    autoIter = Math.min(rule * 8, Math.max(rule / 4, next / iterMult));
+    return iterMult * autoIter > cur * 1.05;
   }
   function doubleLimitScale() {
     return 2.2e-16 * Math.max(Math.abs(anchorD.x + view.cx), Math.abs(anchorD.y + view.cy), 1e-3) * 6;
@@ -1121,6 +1139,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     [base, spare] = [spare, base];
     [bctx, sctx] = [sctx, bctx];
     baseView = { cx: 0, cy: 0, scale: view.scale };
+    baseVersion++;
     gen++;
     const zoom = zoomOf();
     // perturbation + BLA also pays off at shallow zoom when the iteration limit is huge
@@ -1222,8 +1241,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     outstanding = queue.length;
     pump();
   }
+  // power-saving mode uses at most 3 worker threads
+  const activeWorkers = () => powerSave ? workers.slice(0, 3) : workers;
   function pump() {
-    for (const w of workers) {
+    for (const w of activeWorkers()) {
       if (!queue.length) break;
       if (!w.busy) { w.busy = true; w.postMessage(queue.shift()); }
     }
@@ -1308,6 +1329,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       px[p + 3] = 255;
     }
     bctx.putImageData(im, 0, y0);
+    baseVersion++;
   }
   function finishRender() {
     phase = 'idle';
@@ -1434,7 +1456,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function startExp() {
     const g = expEnsureGL();
     if (!g) return false;
-    const N = quality === 'lite' ? 1024 : 2048, HT = 2 * N;
+    const N = quality === 'lite' ? 512 : 2048, HT = 2 * N;
     const prev = exp && exp.N === N ? exp : null;
     exp = {
       N, HT, delta: 2 * Math.PI / N, lnR0: Math.log(cornerR(view.scale)),
@@ -1466,7 +1488,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       drawExp();
       bctx.drawImage(expGL.canvas, 0, 0, W, H);
       baseView = { cx: view.cx, cy: view.cy, scale: view.scale };
-      lastDone = null; doneScale = view.scale;
+      lastDone = null; doneScale = view.scale; baseVersion++;
       skipPreview = true;     // the map image is already better than a coarse preview pass
     }
     if (expGL) expGL.canvas.hidden = true;
@@ -1490,10 +1512,12 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
   function pumpExp() {
     if (!exp || !exp.active || !exp.ref || queue.length) return;
-    // never overwrite ring rows that are still on screen
-    const limit = Math.floor(expRowFor(cornerR(view.scale))) + exp.HT - 64;
+    // never overwrite ring rows that are still on screen, and read ahead only so far
+    // (x16 deeper, x4 in power-saving mode) so a pause does not leave work wasted
+    const aheadRows = Math.ceil((powerSave ? 2 : 4) * Math.LN2 / exp.delta);
+    const limit = Math.min(Math.floor(expRowFor(cornerR(view.scale))) + exp.HT - 64, Math.ceil(expRowFor(0.5 * view.scale)) + aheadRows);
     const rows = 8;
-    for (const w of workers) {
+    for (const w of activeWorkers()) {
       if (w.busy) continue;
       if (exp.sched + rows > limit) break;
       if (exp.sched + rows > exp.refDeepRow) {
@@ -1545,6 +1569,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       exp.got[ring] = row;
     }
     uploadRings(d.row0 % HT, d.rows);
+    baseVersion++;
     while (exp.got[exp.done % HT] === exp.done) exp.done++;
     exp.rowsSince += d.rows;
     const now = performance.now();
@@ -1557,6 +1582,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function expRecolor() {
     for (let ring = 0; ring < exp.HT; ring++) if (exp.got[ring] >= 0) colorizeRing(ring);
     uploadRings(0, exp.HT);
+    baseVersion++;
   }
   function drawExp() {
     const g = expGL, gl = g.gl;
@@ -1716,7 +1742,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
 
   /* ================= Main loop ================= */
-  let lastT = performance.now();
+  let lastT = performance.now(), drawnSig = '', lastDrawT = 0, baseVersion = 0;
   function frame(t) {
     const dt = Math.min(0.1, (t - lastT) / 1000);
     lastT = t;
@@ -1766,9 +1792,17 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const expShown = exp && exp.active && exp.ready;
     if (dirty && W && !(exp && exp.active)) { dirty = false; startRender(); }
 
-    if (expShown) drawExp(); else drawBase(ctx);
+    // draw only when the picture or the view changed (an idle page then costs almost nothing);
+    // in power-saving mode, at most 30 frames per second
+    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
+    const throttled = powerSave && t - lastDrawT < 30;
+    if (sig !== drawnSig && !throttled) {
+      drawnSig = sig; lastDrawT = t;
+      if (expShown) drawExp(); else drawBase(ctx);
+    }
+    const drawn = drawnSig === sig && lastDrawT === t;
 
-    if (!expShown && (dive || mode !== 'straight') && autozoom && target) {
+    if (drawn && !expShown && (dive || mode !== 'straight') && autozoom && target) {
       const px = (target.cx - view.cx) / view.scale + W / 2;
       const py = -(target.cy - view.cy) / view.scale + H / 2;
       const r = 9 * DPR;
@@ -1790,7 +1824,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
 
   /* ================= HUD ================= */
-  let hudTick = 0;
+  let hudTick = 0, zoomHtml = '';
   function fmtZoom(z) {
     if (z < 1000) return '×' + (z < 10 ? z.toFixed(2) : z.toFixed(0));
     const e = Math.floor(Math.log10(z));
@@ -1810,7 +1844,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function updateHud() {
     if ((hudTick++ & 3) !== 0) return;
     const z = zoomOf();
-    $('zoomOut').innerHTML = fmtZoom(z);
+    const zh = fmtZoom(z);
+    if (zoomHtml !== zh) { zoomHtml = zh; $('zoomOut').innerHTML = zh; }
     const c = currentCoords();
     setText($('reOut'), short(c.re));
     setText($('imOut'), short(c.im));
@@ -1824,7 +1859,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (phase === 'ref') st = `${fixRound ? `グリッチ修正 ${fixRound}回目・` : ''}参照軌道を計算中 ${Math.round(refProgress * 100)}%`;
     else if (phase === 'fix') st = `グリッチ修正 ${fixRound}回目`;
     else if (renderBusy) st = `描画中 ${Math.round(doneStrips / Math.max(1, totalStrips) * 100)}%`;
-    else st = `完了 ${Math.round(lastRenderMs)} ms・${NW}スレッド`;
+    else st = `完了 ${Math.round(lastRenderMs)} ms・${powerSave ? Math.min(3, NW) : NW}スレッド`;
     if (exp && exp.active) {
       const need = Math.ceil(expRowFor(0.5 * view.scale));
       st = exp.ready
@@ -1968,6 +2003,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     autozoom = on;
     autoLabel();
     holdWake(on);
+    autoIter = 0;    // measured for a still view; zooming starts again from the depth rule
     if (on) {
       limitHit = false; anim = null; effSpeed = 0;
       if (dive) return;
@@ -2063,6 +2099,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   });
   $('useWasm').checked = useWasm;
   $('useWasm').addEventListener('change', (e) => { useWasm = e.target.checked; requestRender(0); });
+  $('powerSave').checked = powerSave;
+  $('powerSave').addEventListener('change', (e) => {
+    powerSave = e.target.checked;
+    try { localStorage.setItem('mb.power', powerSave ? '1' : '0'); } catch (_) {}
+  });
   $('useExpMap').addEventListener('change', (e) => { useExpMap = e.target.checked; if (!useExpMap) stopExp(true); });
   $('autoIter').addEventListener('change', (e) => { useAutoIter = e.target.checked; autoIter = 0; requestRender(0); });
   $('useSimd').addEventListener('change', (e) => { useSimd = e.target.checked; requestRender(0); });
