@@ -247,6 +247,12 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 
       <section class="pane" id="pane-dest" role="tabpanel" aria-labelledby="tab-dest" hidden>
         <p class="note only-julia-note" id="destJuliaNote" hidden>ここの行き先はマンデルブロ集合の場所です。選ぶとマンデルブロ集合に戻って移動します。</p>
+        <label class="check" for="useExpMap">
+          <input type="checkbox" id="useExpMap" checked>
+          <span>ダイブを指数マップで描く
+            <small>目的地を中心に、半径を対数で並べた円環状の地図を先読みして計算し、画面はGPUでその地図から描きます。先読みが間に合う速さで進むので、描き直しを待たずにくっきり見えたまま潜れます。</small>
+          </span>
+        </label>
         <div class="field">
           <span class="lbl">有名な点へダイブ</span>
           <div class="dives" id="dives"></div>
@@ -315,10 +321,16 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           </span>
         </label>
         <hr>
+        <label class="check" for="autoIter">
+          <input type="checkbox" id="autoIter" checked>
+          <span>反復上限を自動で調整する
+            <small>描き終えるたびに、発散したピクセルの反復回数を調べます。上限ぎりぎりで発散した点が多ければ上限を上げて描き直し、余裕があれば必要な分まで下げます。</small>
+          </span>
+        </label>
         <div class="field">
           <label for="iters">反復回数の倍率 <output id="itersOut"></output></label>
           <input type="range" id="iters" min="-1" max="3" step="0.25" value="0">
-          <p class="note">境界付近が黒くつぶれるときは上げてください。計算は遅くなります。</p>
+          <p class="note">自動調整の結果に、さらに掛ける倍率です。境界付近が黒くつぶれるときは上げてください。計算は遅くなります。</p>
         </div>
       </section>
       <section class="pane" id="pane-look" role="tabpanel" aria-labelledby="tab-look" hidden></section>
@@ -367,7 +379,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   // Pixel worker: plain double iteration, or perturbation (+BLA) against a reference orbit,
   // with adaptive "guessing": compute a coarse grid, interpolate smooth cells, refine the rest.
   const workerSrc = `
-    let mainRef = null, fixRef = null;
+    let mainRef = null, fixRef = null, expRef = null;
     var statIters = 0, statSkip = 0, lastDE = 0, wantDE = false;
     // |z| log|z| / |dz/dc|: about the distance from c to the set
     function deOf(mag, dcr, dci) {
@@ -638,9 +650,51 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       return out;
     }
 
+    // ---- exponential map rows ----
+    // Row j covers the circle of radius r = R0 exp(-(row + 1/2) delta) around the reference
+    // point C; column k is the angle 2 pi (k + 1/2) / N. Each sample is the perturbation
+    // delta = r e^{i theta} from C, so the reference orbit is C's own orbit.
+    let cosT = null, sinT = null;
+    function expRows(d) {
+      const N = d.N, rows = d.rows, out = new Float32Array(rows * N);
+      const ref = d.dbl ? null : (expRef && expRef.id === d.refId ? expRef : null);
+      if (!ref && !d.dbl) { out.fill(-2); postMessage({ type: 'exp', gen: d.gen, row0: d.row0, rows, buf: out }, [out.buffer]); return; }
+      if (!cosT || cosT.length !== N) {
+        cosT = new Float64Array(N); sinT = new Float64Array(N);
+        for (let k = 0; k < N; k++) { const th = 2 * Math.PI * (k + 0.5) / N; cosT[k] = Math.cos(th); sinT[k] = Math.sin(th); }
+      }
+      let T = null;
+      if (ref && d.bla) {
+        if (!ref.bla || d.cmax > ref.bla.cmax || d.cmax < ref.bla.cmax / 64) ref.bla = buildBLA(ref.Z, ref.len, d.cmax * 2);
+        T = ref.bla;
+      }
+      statIters = 0; statSkip = 0; wantDE = false;
+      let f, f2 = null, usedWasm = false;
+      if (wasm && d.wasm) {
+        if (ref) layout(ref, T);
+        // scale 1: pt(px, py) evaluates C + (px, -py), either as a perturbation of C's orbit or,
+        // for shallow rows (d.dbl), directly in double around absX/absY = C
+        wasm.setup(1, 0, 0, d.cx || 0, d.cy || 0, d.maxIter, ref ? (T ? 2 : 1) : 0, zOff, ref ? ref.len : 0, hdrOff, top, d.interior ? 1 : 0, 0, 0, 0, 0);
+        wasm.resetStats();
+        f = (a, b) => wasm.pt(a, -b);
+        usedWasm = true;
+        if (hasSimd && d.simd) { const o0 = wasm.out0, o1 = wasm.out1; f2 = (a, b, c, e, i) => { wasm.pt2(a, -b, c, -e); out[i] = o0.value; out[i + 1] = o1.value; }; }
+      } else if (ref) f = (a, b) => ptPB(a, b, d.maxIter, ref.Z, ref.len, T, d.interior);
+      else f = (a, b) => ptD(d.cx + a, d.cy + b, d.maxIter);
+      for (let j = 0; j < rows; j++) {
+        const r = Math.exp(d.lnR0 - (d.row0 + j + 0.5) * d.delta), base = j * N;
+        let k = 0;
+        if (f2) for (; k + 1 < N; k += 2) f2(r * cosT[k], r * sinT[k], r * cosT[k + 1], r * sinT[k + 1], base + k);
+        for (; k < N; k++) out[base + k] = f(r * cosT[k], r * sinT[k]);
+      }
+      const iters = usedWasm ? wasm.statIters.value : statIters;
+      postMessage({ type: 'exp', gen: d.gen, row0: d.row0, rows, buf: out, iters }, [out.buffer]);
+    }
+
     onmessage = function (e) {
       const d = e.data;
-      if (d.type === 'orbit') { if (d.slot === 'main') mainRef = d; else fixRef = d; return; }
+      if (d.type === 'orbit') { if (d.slot === 'main') mainRef = d; else if (d.slot === 'exp') expRef = d; else fixRef = d; return; }
+      if (d.type === 'exp') { expRows(d); return; }
       const W = d.W, H = d.H, y0 = d.y0, y1 = d.y1, old = d.old;
       let ref = null;
       if (d.pert) ref = (mainRef && mainRef.id === d.refId) ? mainRef : (fixRef && fixRef.id === d.refId) ? fixRef : null;
@@ -681,9 +735,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       let out;
       if (old) {
         out = old;
+        // recompute only the marked pixels: -2 = glitch (fix pass), -3 = not known yet (reused picture)
+        const need = d.need === undefined ? -2 : d.need;
         for (let y = y0; y < y1; y++) for (let x = 0; x < W; x++) {
           const i = (y - y0) * W + x;
-          if (out[i] === -2) out[i] = f(x, y);
+          if (out[i] === need) out[i] = f(x, y);
         }
       } else out = strip(d, f, getDE, f2);
       const iters = usedWasm ? wasm.statIters.value : statIters, skipped = usedWasm ? wasm.statSkip.value : statSkip;
@@ -867,6 +923,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   let dblOnly = false;
   let mainRef = null, refHint = null, fixRound = 0, glitchCount = 0, lastRef = null;
   let anim = null, doneScale = 0;
+  let lastDone = null;   // the last finished full-quality picture: reused after a pan or a new iteration limit
   let effSpeed = 0, renderEma = 0;
   let useWasm = typeof WebAssembly === 'object', wasmUsed = false;
   let quality = 'std', useInterior = false, useSimd = true, simdUsed = false;
@@ -886,12 +943,43 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 
   const refScale = () => 3 / Math.min(W, H);
   const zoomOf = () => refScale() / view.scale;
-  function maxIterFor(zoom) {
+  // Iteration limit. The rule of thumb grows with depth; when automatic adjustment is on, the
+  // limit measured on the last picture (autoIter) replaces it. Floors from the destination always apply.
+  let useAutoIter = true, autoIter = 0, autoReruns = 0, autoRerunPending = false;
+  function iterRule(zoom) {
     const L = Math.max(0, Math.log10(zoom));
     // some destinations need far more iterations than the generic rule (e.g. near the Feigenbaum
     // point escape takes ~ zoom^0.46 iterations); iterPow scales the limit with that growth
     const powRule = iterPow ? 20 * Math.pow(Math.max(1, zoom), iterPow) : 0;
-    return Math.round(iterMult * Math.max(120 + 60 * Math.pow(L, 1.6), iterFloor, powRule));
+    return { formula: 120 + 60 * Math.pow(L, 1.6), floor: Math.max(iterFloor, powRule) };
+  }
+  function maxIterFor(zoom) {
+    const r = iterRule(zoom);
+    const base = useAutoIter && autoIter ? autoIter : r.formula;
+    return Math.round(iterMult * Math.max(base, r.floor));
+  }
+  // for exponential-map rows, which run ahead of the view: never below the depth rule
+  function expIterFor(zoom) {
+    const r = iterRule(zoom);
+    return Math.round(iterMult * Math.max(r.formula, r.floor, useAutoIter ? autoIter : 0));
+  }
+  // After a picture: if many escaped pixels needed nearly the whole limit, structure is being
+  // cut off, so double it; otherwise shrink toward what was actually used (with hysteresis).
+  // Returns true when the limit went up, so the caller can redraw.
+  function adaptIter() {
+    if (!useAutoIter) return false;
+    const cur = renderParams.maxIter;
+    let esc = 0, near = 0, maxEsc = 0;
+    for (let i = 0; i < vals.length; i += 7) {
+      const v = vals[i];
+      if (v >= 0) { esc++; if (v > maxEsc) maxEsc = v; if (v > 0.85 * cur) near++; }
+    }
+    if (esc < 50) return false;
+    let next = cur;
+    if (near > esc * 0.002) next = cur * 2;
+    else if (maxEsc * 1.3 + 200 < cur * 0.6) next = Math.max(maxEsc * 1.3 + 200, cur / 1.5, 200);
+    autoIter = Math.min(5e7, next / iterMult);
+    return next > cur * 1.05;
   }
   function doubleLimitScale() {
     return 2.2e-16 * Math.max(Math.abs(anchorD.x + view.cx), Math.abs(anchorD.y + view.cy), 1e-3) * 6;
@@ -934,6 +1022,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     view.cx = view.cy = 0;
     target = null; refHint = null; mainRef = null; limitHit = false;
     baseView = null; doneScale = 0; iterFloor = 0; iterPow = 0; renderEma = 0;
+    autoIter = 0; lastDone = null;
+    stopExp(false);
     setAnchorD();
     requestRender(0);
   }
@@ -994,7 +1084,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     base.width = spare.width = W; base.height = spare.height = H;
     vals = new Float32Array(W * H);
     view.scale = refScale() / z;
-    baseView = null;
+    baseView = null; lastDone = null;
+    if (exp && exp.active) stopExp(false);
     requestRender(0);
   }
 
@@ -1009,7 +1100,22 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     c.imageSmoothingEnabled = k < 1;
     c.drawImage(base, dx, dy, W * k, H * k);
   }
+  function paramKey() { return `${julia ? julia.cr + ',' + julia.ci : 'm'}|${dblOnly}|${useInterior}|${quality}`; }
   function startRender() {
+    // Reuse the last finished picture when the view only moved (snapped to whole pixels) or only
+    // the iteration limit changed: shift the old values and compute just the pixels that are new.
+    let reuse = null;
+    if (lastDone && baseView && !autozoom && !anim && view.scale === lastDone.scale && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey()) {
+      const dx = Math.round((view.cx - baseView.cx) / view.scale), dy = Math.round(-(view.cy - baseView.cy) / view.scale);
+      if (Math.abs(dx) < W && Math.abs(dy) < H) {
+        view.cx = baseView.cx + dx * view.scale;
+        view.cy = baseView.cy - dy * view.scale;
+        reuse = { dx, dy, maxIter: lastDone.maxIter };
+      }
+    }
+    lastDone = null;
+    if (!autoRerunPending) autoReruns = 0;
+    autoRerunPending = false;
     rebaseAnchor();
     drawBase(sctx);
     [base, spare] = [spare, base];
@@ -1034,12 +1140,33 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     passes = quick ? [{ grid: quality === 'lite' ? qg + 1 : qg, tol: Infinity }]
       : [{ grid: 4, tol: Infinity }, finalTol ? { grid: 4, tol: finalTol } : { grid: 1, tol: 0 }];
     if (!quick && quality === 'lite' && pert) passes.push({ grid: 4, tol: 1 });
+    if (skipPreview && !quick && passes.length > 1) passes.shift();
+    skipPreview = false;
     renderParams.dens = density;
     passIdx = 0;
     renderBusy = true;
     renderStart = performance.now();
     doneStrips = 0; totalStrips = 0;
     for (const ps of passes) totalStrips += Math.ceil(H / stripRows(ps.grid));
+    renderParams.quick = !!quick;
+    if (reuse) {
+      // new pixel (x, y) is old pixel (x + dx, y + dy); -3 marks pixels still to compute
+      const nv = new Float32Array(W * H).fill(-3), { dx, dy } = reuse;
+      const x0 = Math.max(0, -dx), x1 = Math.min(W, W - dx);
+      for (let y = 0; y < H; y++) {
+        const sy = y + dy;
+        if (sy < 0 || sy >= H || x1 <= x0) continue;
+        nv.set(vals.subarray(sy * W + x0 + dx, sy * W + x1 + dx), y * W + x0);
+      }
+      const nm = renderParams.maxIter, om = reuse.maxIter;
+      let lowered = false;
+      if (nm < om) { for (let i = 0; i < nv.length; i++) if (nv[i] >= nm) { nv[i] = -1; lowered = true; } }
+      else if (nm > om) { for (let i = 0; i < nv.length; i++) if (nv[i] === -1) nv[i] = -3; }
+      vals = nv;
+      if (lowered) colorRows(0, H);
+      passes = [{ grid: 1, tol: 0, reuse: true }];
+      totalStrips = Math.ceil(H / 16);
+    }
     fixRound = 0; glitchCount = 0;
     statIters = 0; statSkip = 0;
     queue = []; outstanding = 0;
@@ -1075,6 +1202,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function stripRows(g) { return g >= 4 ? 32 : g === 3 ? 24 : 16; }
   function enqueuePass() {
     const ps = passes[passIdx];
+    if (ps.reuse) {
+      const jobs = [];
+      for (let y0 = 0; y0 < H; y0 += 16) {
+        const y1 = Math.min(H, y0 + 16), seg = vals.subarray(y0 * W, y1 * W);
+        if (seg.includes(-3)) jobs.push({ ...renderParams, gen, W, H, y0, y1, grid: 1, tol: 0, old: seg.slice(), need: -3 });
+      }
+      jobs.sort((a, b) => Math.abs(a.y0 - H / 2) - Math.abs(b.y0 - H / 2));
+      queue = jobs; outstanding = jobs.length; totalStrips = Math.max(1, jobs.length);
+      if (!jobs.length) { afterPasses(); return; }
+      pump();
+      return;
+    }
     const rows = stripRows(ps.grid);
     const strips = [];
     for (let y = 0; y < H; y += rows) strips.push([y, Math.min(H, y + rows)]);
@@ -1088,9 +1227,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       if (!queue.length) break;
       if (!w.busy) { w.busy = true; w.postMessage(queue.shift()); }
     }
+    if (!queue.length) pumpExp();
   }
   function onResult(w, d) {
     w.busy = false;
+    if (d.type === 'exp') { onExpResult(d); pump(); return; }
     if (d.gen === gen) {
       statIters += d.iters || 0; statSkip += d.skipped || 0;
       wasmUsed = !!d.wasm; simdUsed = !!d.simd;
@@ -1178,6 +1319,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (autozoom && passes.length === 1) renderEma = renderEma ? renderEma * 0.6 + lastRenderMs * 0.4 : lastRenderMs;
     computeRefHint();
     if (autozoom && !dive) retarget();
+    if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
+    if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; autoRerunPending = true; requestRender(0); }
   }
   // Best next reference: the deepest pixel near the centre (an interior pixel if any,
   // since its orbit never escapes).
@@ -1193,6 +1336,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (bx >= 0) refHint = { cx: baseView.cx + (bx + 0.5 - W / 2) * baseView.scale, cy: baseView.cy - (by + 0.5 - H / 2) * baseView.scale };
   }
   function recolor() {
+    if (exp && exp.active) { expRecolor(); return; }
     if (renderBusy || !baseView) { requestRender(0); return; }
     if (baseView.cx === view.cx && baseView.cy === view.cy && baseView.scale === view.scale) colorRows(0, H);
     else requestRender(0);
@@ -1208,12 +1352,14 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function newRefWorker() { refWorker = new Worker(refURL); refWorker.onmessage = onRefMessage; }
   newRefWorker();
   function requestRef(offX, offY, maxIter, slot, cb) {
+    requestRefAt(anchor.x + dblToFixed(offX, P), anchor.y + dblToFixed(offY, P), P, maxIter, slot, cb);
+  }
+  function requestRefAt(x, y, Pbits, maxIter, slot, cb) {
     if (refPending) { refWorker.terminate(); newRefWorker(); }
     const id = ++refSeq;
-    const x = anchor.x + dblToFixed(offX, P), y = anchor.y + dblToFixed(offY, P);
-    refPending = { id, slot, cb, x, y, P, maxIter, t0: performance.now() };
+    refPending = { id, slot, cb, x, y, P: Pbits, maxIter, t0: performance.now() };
     refProgress = 0;
-    refWorker.postMessage({ id, x: x.toString(), y: y.toString(), P, maxIter });
+    refWorker.postMessage({ id, x: x.toString(), y: y.toString(), P: Pbits, maxIter });
   }
   function onRefMessage(e) {
     const d = e.data;
@@ -1224,6 +1370,241 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     for (const w of workers) w.postMessage({ type: 'orbit', slot: p.slot, id: p.id, Z: d.Z, len: d.len });
     if (p.slot === 'fix') lastRef = lastRef || r;
     p.cb(r);
+  }
+
+  /* ================= Exponential map (dives) =================
+     For a dive the centre C is fixed, so instead of re-rendering the screen as it zooms, a
+     polar strip is computed once: row j is the circle of radius r_j = R0 e^{-(j + 1/2) delta}
+     around C and column k is the angle 2 pi (k + 1/2) / N, with delta = 2 pi / N so samples are
+     square. Every view centred on C at any zoom is a resampling of this strip (screen radius ->
+     row, angle -> column), done on the GPU each frame. Rows are computed ahead of the camera into
+     a ring buffer (2N rows); the zoom speed follows how fast rows arrive, so it never stalls. */
+  let exp = null, expSeq = 0, expGL = null, expGLFailed = false, useExpMap = true, skipPreview = false;
+  const cornerR = (s) => 0.5 * Math.hypot(W, H) * s * 1.02;
+  const expRowFor = (r) => (exp.lnR0 - Math.log(r)) / exp.delta;
+  function expEnsureGL() {
+    if (expGL) return expGL;
+    if (expGLFailed) return null;
+    try {
+      const c = document.createElement('canvas');
+      c.id = 'expgl';
+      c.hidden = true;
+      c.setAttribute('aria-hidden', 'true');
+      c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
+      canvas.insertAdjacentElement('afterend', c);
+      const gl = c.getContext('webgl', { preserveDrawingBuffer: true, antialias: false, alpha: false });
+      if (!gl) throw new Error('no webgl');
+      const vs = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }';
+      const fs = `precision highp float;
+        uniform sampler2D uMap; uniform vec2 uRes; uniform float uA, uInvDelta, uHT;
+        void main() {
+          vec2 p = gl_FragCoord.xy - 0.5 * uRes;          // pixels from the centre, y up = +Im
+          float rp = max(length(p), 0.35);
+          float t = atan(p.y, p.x) / 6.28318530718;        // column (REPEAT wraps the angle)
+          float row = uA - log(rp) * uInvDelta;            // row = (ln R0 - ln(rp * scale)) / delta
+          gl_FragColor = texture2D(uMap, vec2(t, row / uHT));   // REPEAT also wraps the ring buffer
+        }`;
+      const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'p');
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      const U = {};
+      for (const n of ['uMap', 'uRes', 'uA', 'uInvDelta', 'uHT']) U[n] = gl.getUniformLocation(prog, n);
+      gl.uniform1i(U.uMap, 0);
+      expGL = { gl, canvas: c, U, texN: 0, texH: 0 };
+      return expGL;
+    } catch (err) {
+      expGLFailed = true;
+      return null;
+    }
+  }
+  function startExp() {
+    const g = expEnsureGL();
+    if (!g) return false;
+    const N = quality === 'lite' ? 1024 : 2048, HT = 2 * N;
+    const prev = exp && exp.N === N ? exp : null;
+    exp = {
+      N, HT, delta: 2 * Math.PI / N, lnR0: Math.log(cornerR(view.scale)),
+      store: prev ? prev.store : new Float32Array(HT * N),
+      rgba: prev ? prev.rgba : new Uint8Array(HT * N * 4),
+      got: prev ? prev.got : new Int32Array(HT),
+      active: true, ready: false, gen: ++expSeq, sched: 0, done: 0, ref: null, refBusy: false, refDeepRow: 0,
+      cD: { x: fixedToDbl(dive.x, dive.P), y: fixedToDbl(dive.y, dive.P) },
+      rate: 0, t0: performance.now(), rowsSince: 0,
+    };
+    exp.got.fill(-1);
+    const gl = g.gl;
+    if (g.texN !== N || g.texH !== HT) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, HT, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      g.texN = N; g.texH = HT;
+    }
+    // the normal renderer rests while the map is in use
+    gen++; queue = []; outstanding = 0; renderBusy = false; phase = 'idle'; dirty = false; clearTimeout(renderTimer);
+    exp.refBusy = true;
+    expRequestRef(0);
+    return true;
+  }
+  function stopExp(handoff) {
+    if (!exp || !exp.active) return;
+    const wasReady = exp.ready;
+    exp.active = false; exp.ready = false; exp.gen = ++expSeq;
+    if (handoff && wasReady && expGL) {
+      // hand the current map image to the normal renderer as its starting picture
+      drawExp();
+      bctx.drawImage(expGL.canvas, 0, 0, W, H);
+      baseView = { cx: view.cx, cy: view.cy, scale: view.scale };
+      lastDone = null; doneScale = view.scale;
+      skipPreview = true;     // the map image is already better than a coarse preview pass
+    }
+    if (expGL) expGL.canvas.hidden = true;
+    requestRender(0);
+  }
+  // reference orbit at C, precise enough for the rows up to one ring buffer beyond `row`
+  function expRequestRef(row) {
+    const rDeep = Math.exp(exp.lnR0 - (row + exp.HT) * exp.delta);
+    const bits = Math.ceil(-Math.log2(rDeep)) + 128;
+    const maxIter = Math.ceil(expIterFor(refScale() / (2 * rDeep)) * 1.25);
+    const sh = bits - dive.P;
+    const x = sh >= 0 ? dive.x << BigInt(sh) : dive.x >> BigInt(-sh);
+    const y = sh >= 0 ? dive.y << BigInt(sh) : dive.y >> BigInt(-sh);
+    const myGen = exp.gen;
+    requestRefAt(x, y, bits, maxIter, 'exp', (r) => {
+      if (!exp || exp.gen !== myGen) return;
+      exp.ref = r; exp.refDeepRow = row + exp.HT; exp.refBusy = false;
+      lastRef = r;
+      pumpExp();
+    });
+  }
+  function pumpExp() {
+    if (!exp || !exp.active || !exp.ref || queue.length) return;
+    // never overwrite ring rows that are still on screen
+    const limit = Math.floor(expRowFor(cornerR(view.scale))) + exp.HT - 64;
+    const rows = 8;
+    for (const w of workers) {
+      if (w.busy) continue;
+      if (exp.sched + rows > limit) break;
+      if (exp.sched + rows > exp.refDeepRow) {
+        if (!exp.refBusy) { exp.refBusy = true; expRequestRef(exp.sched); }
+        break;
+      }
+      const row0 = exp.sched;
+      const rFirst = Math.exp(exp.lnR0 - row0 * exp.delta), rLast = Math.exp(exp.lnR0 - (row0 + rows) * exp.delta);
+      // shallow rows (sample spacing far above double resolution) go straight in double, where the
+      // cardioid test and periodicity check settle interior points at once
+      const dbl = rLast * exp.delta > 1e-12;
+      const maxIter = dbl ? expIterFor(refScale() / (2 * rLast)) : Math.min(expIterFor(refScale() / (2 * rLast)), exp.ref.escaped ? Infinity : exp.ref.len - 1);
+      w.busy = true;
+      w.postMessage({ type: 'exp', gen: exp.gen, refId: exp.ref.id, row0, rows, N: exp.N, lnR0: exp.lnR0, delta: exp.delta,
+        maxIter, bla: useBla, cmax: rFirst * 1.01, wasm: useWasm, simd: useSimd, interior: useInterior, dbl, cx: exp.cD.x, cy: exp.cD.y });
+      exp.sched += rows;
+    }
+  }
+  function colorizeRing(ring) {
+    const N = exp.N, st = exp.store, out = exp.rgba;
+    for (let k = 0, i = ring * N, o = ring * N * 4; k < N; k++, i++, o += 4) {
+      const v = st[i];
+      if (v < 0) { out[o] = INSIDE[0]; out[o + 1] = INSIDE[1]; out[o + 2] = INSIDE[2]; }
+      else {
+        let t = Math.sqrt(v) * density;
+        t -= Math.floor(t);
+        const j = ((t * LUT_N) | 0) * 3;
+        out[o] = lut[j]; out[o + 1] = lut[j + 1]; out[o + 2] = lut[j + 2];
+      }
+      out[o + 3] = 255;
+    }
+  }
+  function uploadRings(ring0, n) {
+    const gl = expGL.gl, N = exp.N;
+    while (n > 0) {
+      const m = Math.min(n, exp.HT - ring0);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, ring0, N, m, gl.RGBA, gl.UNSIGNED_BYTE, exp.rgba.subarray(ring0 * N * 4, (ring0 + m) * N * 4));
+      n -= m; ring0 = 0;
+    }
+  }
+  function onExpResult(d) {
+    if (!exp || !exp.active || d.gen !== exp.gen) return;
+    const N = exp.N, HT = exp.HT;
+    for (let j = 0; j < d.rows; j++) {
+      const row = d.row0 + j, ring = row % HT;
+      const src = d.buf.subarray(j * N, (j + 1) * N);
+      for (let k = 0; k < N; k++) exp.store[ring * N + k] = src[k] === -2 ? -1 : src[k];
+      colorizeRing(ring);
+      exp.got[ring] = row;
+    }
+    uploadRings(d.row0 % HT, d.rows);
+    while (exp.got[exp.done % HT] === exp.done) exp.done++;
+    exp.rowsSince += d.rows;
+    const now = performance.now();
+    if (now - exp.t0 > 400) {
+      const r = exp.rowsSince * 1000 / (now - exp.t0);
+      exp.rate = exp.rate ? exp.rate * 0.6 + r * 0.4 : r;
+      exp.t0 = now; exp.rowsSince = 0;
+    }
+  }
+  function expRecolor() {
+    for (let ring = 0; ring < exp.HT; ring++) if (exp.got[ring] >= 0) colorizeRing(ring);
+    uploadRings(0, exp.HT);
+  }
+  function drawExp() {
+    const g = expGL, gl = g.gl;
+    if (g.canvas.width !== W || g.canvas.height !== H) { g.canvas.width = W; g.canvas.height = H; }
+    gl.viewport(0, 0, W, H);
+    const A = (exp.lnR0 - Math.log(view.scale)) / exp.delta;
+    gl.uniform2f(g.U.uRes, W, H);
+    gl.uniform1f(g.U.uA, A - exp.HT * Math.floor(A / exp.HT));   // keep float32 small; REPEAT does the rest
+    gl.uniform1f(g.U.uInvDelta, 1 / exp.delta);
+    gl.uniform1f(g.U.uHT, exp.HT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  // one frame of a dive drawn from the map
+  function expStep(dt) {
+    target = diveOffset();
+    if (!exp || !exp.active) {
+      // first bring C to the exact centre (after looking around while paused), then start the map
+      const offPx = Math.hypot(target.cx - view.cx, target.cy - view.cy) / view.scale;
+      if (offPx > 0.5) {
+        if (!returnToTarget(dt)) {
+          const a = 1 - Math.exp(-dt * 4);
+          view.cx += (target.cx - view.cx) * a; view.cy += (target.cy - view.cy) * a;
+          if (!renderBusy) dirty = true;
+        }
+        return;
+      }
+      view.cx = target.cx; view.cy = target.cy;
+      if (!startExp()) useExpMap = false;
+      return;
+    }
+    view.cx = target.cx; view.cy = target.cy;
+    if (zoomOf() >= dive.end) { arrived(); return; }
+    const need = Math.ceil(expRowFor(0.5 * view.scale));
+    if (!exp.ready) {
+      if (exp.done >= need) { exp.ready = true; expGL.canvas.hidden = false; }
+      else { effSpeed = 0; pumpExp(); return; }
+    }
+    // zoom only as fast as rows arrive, braking smoothly when the read-ahead runs low
+    const aheadD = (exp.done - need) * exp.delta / Math.LN2;
+    const rateD = exp.rate * exp.delta / Math.LN2;
+    const brake = Math.min(1, Math.max(0, (aheadD - 0.2) / 0.8));
+    // the measured row rate under-reads while the ring buffer is full, so a large read-ahead may
+    // be spent on top of it (one extra doubling per second per doubling of surplus)
+    const cap = rateD > 0 ? rateD * 0.85 + Math.max(0, aheadD - 1) : speed;
+    const goal = Math.min(speed, cap) * brake;
+    effSpeed += (goal - effSpeed) * (1 - Math.exp(-dt / (goal < effSpeed ? 0.6 : 1.5)));
+    view.scale *= Math.pow(2, -dt * effSpeed);
+    pumpExp();
   }
 
   /* ================= Targets ================= */
@@ -1352,6 +1733,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       if (view.scale <= stopScale()) {
         setAuto(false);
         limitHit = true;
+      } else if (dive && useExpMap) {
+        expStep(dt);
       } else if (dive) {
         target = diveOffset();
         if (returnToTarget(dt)) {
@@ -1380,11 +1763,12 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       }
     }
 
-    if (dirty && W) { dirty = false; startRender(); }
+    const expShown = exp && exp.active && exp.ready;
+    if (dirty && W && !(exp && exp.active)) { dirty = false; startRender(); }
 
-    drawBase(ctx);
+    if (expShown) drawExp(); else drawBase(ctx);
 
-    if ((dive || mode !== 'straight') && autozoom && target) {
+    if (!expShown && (dive || mode !== 'straight') && autozoom && target) {
       const px = (target.cx - view.cx) / view.scale + W / 2;
       const py = -(target.cy - view.cy) / view.scale + H / 2;
       const r = 9 * DPR;
@@ -1441,6 +1825,12 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     else if (phase === 'fix') st = `グリッチ修正 ${fixRound}回目`;
     else if (renderBusy) st = `描画中 ${Math.round(doneStrips / Math.max(1, totalStrips) * 100)}%`;
     else st = `完了 ${Math.round(lastRenderMs)} ms・${NW}スレッド`;
+    if (exp && exp.active) {
+      const need = Math.ceil(expRowFor(0.5 * view.scale));
+      st = exp.ready
+        ? `指数マップ・先読み ×${Math.pow(2, Math.max(0, (exp.done - need) * exp.delta / Math.LN2)).toFixed(1)}`
+        : (exp.ref ? `指数マップを準備中 ${Math.min(99, Math.round(exp.done / Math.max(1, need) * 100))}%` : `参照軌道を計算中 ${Math.round(refProgress * 100)}%`);
+    }
     if (autozoom && dive) st = `「${dive.name}」へダイブ中・` + st;
     else if (autozoom) st = ({ tour: 'ツアー中・', slow: '境界を追跡中・', straight: '自動ズーム中・' })[mode] + st;
     if (autozoom) st += `・毎秒 ×${Math.pow(2, effSpeed).toFixed(2)}`;
@@ -1582,7 +1972,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       limitHit = false; anim = null; effSpeed = 0;
       if (dive) return;
       if (mode === 'slow') pickTarget(); else if (mode === 'tour' && !target) randomTarget();
-    } else requestRender(0);
+    } else {
+      if (exp && exp.active) stopExp(true);    // paused: the normal renderer refines the current view
+      requestRender(0);
+    }
   }
   const diveNote = $('diveNote');
   const diveDefault = diveNote.textContent;
@@ -1590,7 +1983,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     diveIdx = i;
     document.querySelectorAll('button.dive').forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
   }
-  function endDive() { if (dive) { dive = null; target = null; markDive(-1); diveNote.textContent = diveDefault; } }
+  function endDive() { if (dive) { stopExp(true); dive = null; target = null; markDive(-1); diveNote.textContent = diveDefault; } }
   function arrived() {
     const name = dive.name;
     target = null;
@@ -1604,11 +1997,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     leaveJulia(false);
     setAuto(false);
     endDive();
-    goToStrings('-0.6', '0', 1);
     $('preset').value = '0';
     const digits = Math.max(d.re.length, d.im.length);
     const Pd = Math.max(128, Math.ceil(digits * 3.33) + 64);
-    dive = { name: d.name, x: decToFixed(d.re, Pd), y: decToFixed(d.im, Pd), P: Pd, end: d.end };
+    const dx = decToFixed(d.re, Pd), dy = decToFixed(d.im, Pd);
+    // with the exponential map the dive is centred on the destination from the start
+    if (useExpMap && expEnsureGL()) goTo(dx, dy, 1, Pd); else goToStrings('-0.6', '0', 1);
+    dive = { name: d.name, x: dx, y: dy, P: Pd, end: d.end };
     // near a minibrot of period p, escapes take many multiples of p iterations
     iterFloor = d.period ? d.period * 30 : 0;
     iterPow = d.iterPow || 0;
@@ -1668,6 +2063,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   });
   $('useWasm').checked = useWasm;
   $('useWasm').addEventListener('change', (e) => { useWasm = e.target.checked; requestRender(0); });
+  $('useExpMap').addEventListener('change', (e) => { useExpMap = e.target.checked; if (!useExpMap) stopExp(true); });
+  $('autoIter').addEventListener('change', (e) => { useAutoIter = e.target.checked; autoIter = 0; requestRender(0); });
   $('useSimd').addEventListener('change', (e) => { useSimd = e.target.checked; requestRender(0); });
   $('useInterior').addEventListener('change', (e) => { useInterior = e.target.checked; requestRender(0); });
   $('useBla').addEventListener('change', (e) => { useBla = e.target.checked; lastSkipFrac = -1; requestRender(0); });
