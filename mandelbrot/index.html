@@ -975,7 +975,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   // for exponential-map rows, which run ahead of the view: the depth rule
   function expIterFor(zoom) {
     const r = iterRule(zoom);
-    return Math.round(iterMult * Math.max(r.formula, r.floor));
+    return Math.min(2e6, Math.round(iterMult * Math.max(r.formula, r.floor)));
   }
   // After a still picture: if more than 1% of the screen escaped only in the top half of the
   // limit, visible structure is being cut off, so double it; if the limit is far above what was
@@ -1142,8 +1142,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     baseVersion++;
     gen++;
     const zoom = zoomOf();
-    // perturbation + BLA also pays off at shallow zoom when the iteration limit is huge
-    const pert = !julia && !dblOnly && (zoom >= DEEP_ZOOM || (zoom >= 1e3 && maxIterFor(zoom) > 20000));
+    // plain double while it has the resolution: its cardioid test and periodicity check settle
+    // interior pixels at once, which perturbation cannot (measured near the Feigenbaum point at
+    // 6e7: 5 s in double against 41 s with perturbation + BLA)
+    const pert = !julia && !dblOnly && zoom >= DEEP_ZOOM;
     renderParams = { cx: 0, cy: 0, absX: anchorD.x, absY: anchorD.y, scale: view.scale, maxIter: maxIterFor(zoom), pert, refId: 0, ox: 0, oy: 0, wasm: useWasm, simd: useSimd, interior: useInterior,
       julia: !!julia, jcr: julia ? julia.cr : 0, jci: julia ? julia.ci : 0 };
     const quick = autozoom || anim;
@@ -1389,6 +1391,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (d.progress !== undefined) { refProgress = d.progress; return; }
     const p = refPending; refPending = null;
     const r = { id: p.id, x: p.x, y: p.y, P: p.P, maxIter: p.maxIter, len: d.len, escaped: d.escaped, ms: performance.now() - p.t0 };
+    if (p.slot === 'exp') r.Z = d.Z;   // kept so a pause can hand the same orbit to the normal renderer
     for (const w of workers) w.postMessage({ type: 'orbit', slot: p.slot, id: p.id, Z: d.Z, len: d.len });
     if (p.slot === 'fix') lastRef = lastRef || r;
     p.cb(r);
@@ -1491,21 +1494,38 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       lastDone = null; doneScale = view.scale; baseVersion++;
       skipPreview = true;     // the map image is already better than a coarse preview pass
     }
+    // the map's reference orbit is at the dive centre: reuse it instead of recomputing (can be
+    // hundreds of thousands of iterations in big-integer arithmetic)
+    if (handoff && exp.ref && exp.ref.Z) {
+      const r = exp.ref;
+      mainRef = { id: r.id, x: r.x, y: r.y, P: r.P, maxIter: r.maxIter, len: r.len, escaped: r.escaped, ms: r.ms };
+      for (const w of workers) w.postMessage({ type: 'orbit', slot: 'main', id: r.id, Z: r.Z, len: r.len });
+    }
     if (expGL) expGL.canvas.hidden = true;
     requestRender(0);
   }
-  // reference orbit at C, precise enough for the rows up to one ring buffer beyond `row`
+  // Iteration limit for the ring of radius r. The ring stays on screen over a range of zooms; it is
+  // judged at the zoom where it sits a quarter of the short side from the centre (mid screen), and
+  // never deeper than the dive's end (the normal renderer would not go further either).
+  function rowIter(r) {
+    const zMid = refScale() * 0.25 * Math.min(W, H) / r;
+    return expIterFor(Math.min(zMid, dive && isFinite(dive.end) ? dive.end : Infinity));
+  }
+  // smallest ring radius the dive can still need (its centre pixel at the end zoom)
+  function expMinR() { return dive && isFinite(dive.end) ? 0.25 * refScale() / dive.end : 0; }
+  // reference orbit at C, precise enough for the rows a little beyond the read-ahead from `row`
   function expRequestRef(row) {
-    const rDeep = Math.exp(exp.lnR0 - (row + exp.HT) * exp.delta);
+    const ahead = Math.min(exp.HT, Math.ceil(8 * Math.LN2 / exp.delta) + 64);   // about x256 deeper
+    const rDeep = Math.max(Math.exp(exp.lnR0 - (row + ahead) * exp.delta), expMinR());
     const bits = Math.ceil(-Math.log2(rDeep)) + 128;
-    const maxIter = Math.ceil(expIterFor(refScale() / (2 * rDeep)) * 1.25);
+    const maxIter = Math.ceil(rowIter(rDeep) * 1.25);
     const sh = bits - dive.P;
     const x = sh >= 0 ? dive.x << BigInt(sh) : dive.x >> BigInt(-sh);
     const y = sh >= 0 ? dive.y << BigInt(sh) : dive.y >> BigInt(-sh);
     const myGen = exp.gen;
     requestRefAt(x, y, bits, maxIter, 'exp', (r) => {
       if (!exp || exp.gen !== myGen) return;
-      exp.ref = r; exp.refDeepRow = row + exp.HT; exp.refBusy = false;
+      exp.ref = r; exp.refDeepRow = rDeep <= expMinR() ? Infinity : row + ahead; exp.refBusy = false;
       lastRef = r;
       pumpExp();
     });
@@ -1529,7 +1549,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       // shallow rows (sample spacing far above double resolution) go straight in double, where the
       // cardioid test and periodicity check settle interior points at once
       const dbl = rLast * exp.delta > 1e-12;
-      const maxIter = dbl ? expIterFor(refScale() / (2 * rLast)) : Math.min(expIterFor(refScale() / (2 * rLast)), exp.ref.escaped ? Infinity : exp.ref.len - 1);
+      const maxIter = dbl ? rowIter(rLast) : Math.min(rowIter(rLast), exp.ref.escaped ? Infinity : exp.ref.len - 1);
       w.busy = true;
       w.postMessage({ type: 'exp', gen: exp.gen, refId: exp.ref.id, row0, rows, N: exp.N, lnR0: exp.lnR0, delta: exp.delta,
         maxIter, bla: useBla, cmax: rFirst * 1.01, wasm: useWasm, simd: useSimd, interior: useInterior, dbl, cx: exp.cD.x, cy: exp.cD.y });
