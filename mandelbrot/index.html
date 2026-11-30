@@ -766,17 +766,21 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       // perturbed pixels with it. Small values are re-read with a smaller shift instead.
       const BIG = 9007199254740992n;   // 2^53
       const pow2 = (e) => Math.pow(2, Math.trunc(e / 2)) * Math.pow(2, e - Math.trunc(e / 2));
-      const toD = (v) => {
+      const toDslow = (v) => {
         for (let s = P - 60; ; s -= 60) {
           if (s <= 0) return Number(v) * pow2(-P);
           const t = v >> BigInt(s);
           if (t >= BIG || t <= -BIG) return Number(t) * pow2(s - P);
         }
       };
+      // common case first: one fixed shift is enough unless |v| is below ~2^-7
+      const S60 = BigInt(Math.max(0, P - 60)), inv60 = pow2(-Math.min(P, 60));
+      const toD = (v) => { const t = v >> S60; return (t >= BIG || t <= -BIG) ? Number(t) * inv60 : toDslow(v); };
       const Z = new Float64Array(2 * (maxIter + 2));
       let zr = 0n, zi = 0n, n = 1, escaped = false;
       for (; n <= maxIter; n++) {
-        const nzr = ((zr * zr - zi * zi) >> Pb) + x;
+        // two big multiplications per step instead of three: zr^2 - zi^2 = (zr + zi)(zr - zi)
+        const nzr = (((zr + zi) * (zr - zi)) >> Pb) + x;
         zi = ((zr * zi) >> P1) + y;
         zr = nzr;
         const a = toD(zr), b = toD(zi);
@@ -1936,7 +1940,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     return [(e.clientX - r.left) * DPR, (e.clientY - r.top) * DPR];
   }
   canvas.addEventListener('pointerdown', (e) => {
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     pointers.set(e.pointerId, localPx(e));
     canvas.classList.add('dragging');
     anim = null;
