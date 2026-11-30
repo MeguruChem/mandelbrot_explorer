@@ -195,7 +195,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   <aside id="panel">
     <div class="p-fixed">
       <div class="p-head">
-        <h1>マンデルブロ・エクスプローラー<small>z ← z² + c ／ 摂動論＋BLA＋拡張指数で 10⁶⁰⁰ 倍まで</small></h1>
+        <h1>マンデルブロ・エクスプローラー<small>z ← z² + c ／ 摂動論＋BLA＋拡張指数で 10⁷⁰⁰ 倍まで</small></h1>
         <button class="ghost" id="toggle" aria-expanded="true" aria-controls="ptabs pbody">たたむ</button>
       </div>
       <div class="kind" role="group" aria-label="描く集合">
@@ -545,122 +545,154 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     //   nothing is added, and a rebase switches to the critical orbit B (B_0 = 0), so that
     //   eps = z keeps full precision.
     // While eps is below the double range it is kept as (er, ei) * 2^k ("scaled phase"); there
-    //   eps^2 is far below 2 Z eps, the step is effectively linear and BLA applies unchanged.
+    //   2 Z eps normally dominates, the step is effectively linear and BLA applies unchanged.
     //   Once 2^k reaches the double range everything is converted and the normal loop runs.
+    // Where the reference passes close to 0 (every period at a deep minibrot) 2 Z eps no longer
+    //   dominates: eps' = eps^2 + delta can be hundreds of binary orders below eps. That step adds
+    //   the three terms each with its own exponent, and the normal loop hands such steps back to
+    //   the scaled form, since in plain doubles eps^2 and delta would underflow to 0.
+    // A periodic reference (it hit 0 exactly: the centre of a minibrot) wraps around to Z_0 = 0.
     const pow2 = (e) => Math.pow(2, Math.trunc(e / 2)) * Math.pow(2, e - Math.trunc(e / 2));
+    const TINY_Z = 1e-60;      // |Z|^2 below this: the step near 0 is done exactly
     function ptGen(dr, di, maxIter, G, julia, A, TA, B, TB, interior) {
-      let Z = A.Z, len = A.len, T = TA;
+      let Z = A.Z, len = A.len, T = TA, wrap = !julia && !!A.periodic, tiny = A.tiny, tinyV = A.tinyV;
       let k = G;
-      let er = julia ? dr : 0, ei = julia ? di : 0, ar = julia ? 0 : dr, ai = julia ? 0 : di;
+      const dR = julia ? 0 : dr, dI = julia ? 0 : di;      // delta in units of 2^G
+      let er = julia ? dr : 0, ei = julia ? di : 0, ar = dR, ai = dI;
       let m = 0, n = 0;
       lastDE = 0;
-      // keep |eps| scaled to at most 1, so A * eps of a BLA skip cannot overflow and 2^k always
+      // keep |eps| scaled to within (2^-200, 1], so A * eps of a BLA skip cannot overflow and 2^k
       // tracks the true size of eps (a skip can grow it by hundreds of binary orders at once)
       const norm = () => {
         const mg = Math.abs(er) + Math.abs(ei);
-        if (mg > 1) { const e = Math.ceil(Math.log2(mg)), f = pow2(-e); er *= f; ei *= f; ar *= f; ai *= f; k += e; }
+        if (mg > 1 || (mg < 6.2e-61 && mg > 0)) { const e = Math.ceil(Math.log2(mg)), f = pow2(-e); er *= f; ei *= f; ar *= f; ai *= f; k += e; }
       };
-      if (k < -900) norm();
-      while (k < -900 && n < maxIter) {
-        let applied = false;
-        if (T && m > 0) {
-          const lv = T.levels, top = lv.length - 1;
-          if (top >= 1) {
-            const e2 = er * er + ei * ei, pk = pow2(-k);
-            const mm = m - 1;
-            let lmax = mm === 0 ? top : 31 - Math.clz32(mm & -mm);
-            if (lmax > top) lmax = top;
-            for (let l = lmax; l >= 1; l--) {
-              const step = 1 << l;
-              if (m + step > len - 1 || n + step > maxIter) continue;
-              const L = lv[l], q = (mm >> l) * 5;
-              if (q + 4 >= L.length) continue;
-              const Rs = L[q + 4] * pk;            // radius in the same scaled units (may be Infinity)
-              if (L[q + 4] > 0 && e2 < Rs * Rs) {
-                const Ar = L[q], Ai = L[q + 1], Br = L[q + 2], Bi = L[q + 3];
-                const nr = Ar * er - Ai * ei + Br * ar - Bi * ai;
-                const ni = Ar * ei + Ai * er + Br * ai + Bi * ar;
-                if (!isFinite(nr + ni)) continue;
-                er = nr; ei = ni; m += step; n += step; statSkip += step;
-                applied = true;
-                break;
+      // eps' = 2 Z eps + eps^2 + delta with each term at its own exponent (Z near 0)
+      const exactStep = (zr, zi) => {
+        let ez = 0;
+        const ti = tiny ? tiny.get(m) : undefined;
+        if (ti !== undefined) { zr = tinyV[ti]; zi = tinyV[ti + 1]; ez = tinyV[ti + 2]; }
+        const t1r = 2 * (zr * er - zi * ei), t1i = 2 * (zr * ei + zi * er);
+        const t2r = er * er - ei * ei, t2i = 2 * er * ei;
+        const s1 = Math.abs(t1r) + Math.abs(t1i), s2 = Math.abs(t2r) + Math.abs(t2i), s3 = Math.abs(dR) + Math.abs(dI);
+        const l1 = s1 > 0 ? k + ez + Math.log2(s1) : -Infinity, l2 = s2 > 0 ? 2 * k + Math.log2(s2) : -Infinity;
+        const l3 = s3 > 0 ? G + Math.log2(s3) : -Infinity;
+        const E = Math.ceil(Math.max(l1, l2, l3));
+        if (E === -Infinity) { er = 0; ei = 0; return; }
+        let nr = 0, ni = 0;
+        if (s1 > 0) { const f = pow2(k + ez - E); nr += t1r * f; ni += t1i * f; }
+        if (s2 > 0) { const f = pow2(2 * k - E); nr += t2r * f; ni += t2i * f; }
+        if (s3 > 0) { const f = pow2(G - E); ar = dR * f; ai = dI * f; nr += ar; ni += ai; } else { ar = 0; ai = 0; }
+        er = nr; ei = ni; k = E;
+      };
+      let force = false;
+      for (;;) {
+        if (k < -900 || force) norm();
+        while ((k < -900 || force) && n < maxIter) {
+          let applied = false;
+          if (T && m > 0 && !force) {
+            const lv = T.levels, top = lv.length - 1;
+            if (top >= 1) {
+              const e2 = er * er + ei * ei, pk = pow2(-k);
+              const mm = m - 1;
+              let lmax = mm === 0 ? top : 31 - Math.clz32(mm & -mm);
+              if (lmax > top) lmax = top;
+              for (let l = lmax; l >= 1; l--) {
+                const step = 1 << l;
+                if (m + step > len - 1 || n + step > maxIter) continue;
+                const L = lv[l], q = (mm >> l) * 5;
+                if (q + 4 >= L.length) continue;
+                const Rs = L[q + 4] * pk;            // radius in the same scaled units (may be Infinity)
+                if (L[q + 4] > 0 && e2 < Rs * Rs) {
+                  const Ar = L[q], Ai = L[q + 1], Br = L[q + 2], Bi = L[q + 3];
+                  const nr = Ar * er - Ai * ei + Br * ar - Bi * ai;
+                  const ni = Ar * ei + Ai * er + Br * ai + Bi * ar;
+                  if (!isFinite(nr + ni)) continue;
+                  er = nr; ei = ni; m += step; n += step; statSkip += step;
+                  applied = true;
+                  break;
+                }
               }
             }
           }
-        }
-        if (!applied) {
-          // eps' = (2 Z eps + delta) * 2^k + eps^2 * 2^(2k). The square is negligible unless the
-          // linear part vanishes (Z = 0 with no delta: a Julia orbit starting at the critical
-          // point); then the result is eps^2 and the exponent doubles.
-          const zr = Z[2 * m], zi = Z[2 * m + 1];
-          const ur = 2 * (zr * er - zi * ei) + ar, ui = 2 * (zr * ei + zi * er) + ai;
-          const tr = er * er - ei * ei, ti = 2 * er * ei;
-          const su = Math.abs(ur) + Math.abs(ui), st = Math.abs(tr) + Math.abs(ti);
-          if (su === 0 && st > 0) {
-            // delta is 0 here (a Julia orbit); scaling it would turn 0 * Infinity into NaN
-            if (ar !== 0 || ai !== 0) { const f = pow2(-k); ar *= f; ai *= f; }
-            er = tr; ei = ti; k = 2 * k;
+          if (!applied) {
+            const zr = Z[2 * m], zi = Z[2 * m + 1];
+            if (zr * zr + zi * zi < TINY_Z) exactStep(zr, zi);
+            else {
+              // eps' = (2 Z eps + delta) * 2^k + eps^2 * 2^(2k); here the square is negligible
+              const ur = 2 * (zr * er - zi * ei) + ar, ui = 2 * (zr * ei + zi * er) + ai;
+              const tr = er * er - ei * ei, ti = 2 * er * ei, sk = pow2(k);
+              er = ur + tr * sk; ei = ui + ti * sk;
+            }
+            m++; n++;
+            force = false;
           }
-          else { const sk = pow2(k); er = ur + tr * sk; ei = ui + ti * sk; }
-          m++; n++;
+          const zr = Z[2 * m], zi = Z[2 * m + 1], mz = zr * zr + zi * zi;   // eps is negligible here
+          if (mz > 1e6) { statIters += n; return smooth(n, mz); }
+          if (m >= len - 1) { if (wrap) m = 0; else { statIters += n; return -2; } }
+          norm();
         }
-        const zr = Z[2 * m], zi = Z[2 * m + 1], mz = zr * zr + zi * zi;   // eps is negligible here
-        if (mz > 1e6) { statIters += n; return smooth(n, mz); }
-        if (m >= len - 1) { statIters += n; return -2; }
-        norm();
-      }
-      // normal phase
-      const f = pow2(k);
-      er *= f; ei *= f; ar *= f; ai *= f;
-      let dzr = 1, dzi = 0, sr = 0, si = 0, per = 0, perLen = 8;
-      while (n < maxIter) {
-        let applied = false;
-        if (T && m > 0) {
-          const lv = T.levels, top = lv.length - 1;
-          if (top >= 1) {
-            const e2 = er * er + ei * ei;
-            const mm = m - 1;
-            let lmax = mm === 0 ? top : 31 - Math.clz32(mm & -mm);
-            if (lmax > top) lmax = top;
-            for (let l = lmax; l >= 1; l--) {
-              const step = 1 << l;
-              if (m + step > len - 1 || n + step > maxIter) continue;
-              const L = lv[l], q = (mm >> l) * 5;
-              if (q + 4 >= L.length) continue;
-              const R = L[q + 4];
-              if (e2 < R * R) {
-                const Ar = L[q], Ai = L[q + 1], Br = L[q + 2], Bi = L[q + 3];
-                const nr = Ar * er - Ai * ei + Br * ar - Bi * ai;
-                const ni = Ar * ei + Ai * er + Br * ai + Bi * ar;
-                const ndr = Ar * dzr - Ai * dzi, ndi = Ar * dzi + Ai * dzr;
-                er = nr; ei = ni; dzr = ndr; dzi = ndi; m += step; n += step; statSkip += step;
-                applied = true;
-                break;
+        // normal phase
+        const f = pow2(k);
+        er *= f; ei *= f; ar *= f; ai *= f;
+        let dzr = 1, dzi = 0, sr = 0, si = 0, per = 0, perLen = 8, back = false;
+        while (n < maxIter) {
+          let applied = false;
+          if (T && m > 0) {
+            const lv = T.levels, top = lv.length - 1;
+            if (top >= 1) {
+              const e2 = er * er + ei * ei;
+              const mm = m - 1;
+              let lmax = mm === 0 ? top : 31 - Math.clz32(mm & -mm);
+              if (lmax > top) lmax = top;
+              for (let l = lmax; l >= 1; l--) {
+                const step = 1 << l;
+                if (m + step > len - 1 || n + step > maxIter) continue;
+                const L = lv[l], q = (mm >> l) * 5;
+                if (q + 4 >= L.length) continue;
+                const R = L[q + 4];
+                if (e2 < R * R) {
+                  const Ar = L[q], Ai = L[q + 1], Br = L[q + 2], Bi = L[q + 3];
+                  const nr = Ar * er - Ai * ei + Br * ar - Bi * ai;
+                  const ni = Ar * ei + Ai * er + Br * ai + Bi * ar;
+                  const ndr = Ar * dzr - Ai * dzi, ndi = Ar * dzi + Ai * dzr;
+                  er = nr; ei = ni; dzr = ndr; dzi = ndi; m += step; n += step; statSkip += step;
+                  applied = true;
+                  break;
+                }
               }
             }
           }
+          if (!applied) {
+            const zr = Z[2 * m], zi = Z[2 * m + 1];
+            // near 0 with a small eps, eps^2 and delta fall below the double range: back to the
+            // scaled form for this step
+            if (G < 0 && zr * zr + zi * zi < TINY_Z && er * er + ei * ei < 1e-160) { back = true; break; }
+            const xr = zr + er, xi = zi + ei;
+            const ndr = 2 * (xr * dzr - xi * dzi), ndi = 2 * (xr * dzi + xi * dzr);
+            const ner = 2 * (zr * er - zi * ei) + er * er - ei * ei + ar;
+            const nei = 2 * (zr * ei + zi * er) + 2 * er * ei + ai;
+            er = ner; ei = nei; dzr = ndr; dzi = ndi; m++; n++;
+          }
+          const fr = Z[2 * m] + er, fi = Z[2 * m + 1] + ei, mag = fr * fr + fi * fi;
+          if (mag > 1e6) { statIters += n; return smooth(n, mag); }
+          const ddx = fr - sr, ddy = fi - si;
+          if (interior && ddx * ddx + ddy * ddy < 1e-12 * (sr * sr + si * si) && dzr * dzr + dzi * dzi < 0.25) { statIters += n; return -1; }
+          if (++per > perLen) { per = 0; perLen *= 2; sr = fr; si = fi; dzr = 1; dzi = 0; }
+          if (mag < er * er + ei * ei) {
+            // rebase: continue from the start of an orbit through 0 (Mandelbrot: the same reference)
+            er = fr; ei = fi; m = 0;
+            if (julia) { Z = B.Z; len = B.len; T = TB; wrap = false; tiny = B.tiny; tinyV = B.tinyV; }
+          } else if (m >= len - 1) { if (wrap) m = 0; else { statIters += n; return -2; } }
         }
-        if (!applied) {
-          const zr = Z[2 * m], zi = Z[2 * m + 1];
-          const xr = zr + er, xi = zi + ei;
-          const ndr = 2 * (xr * dzr - xi * dzi), ndi = 2 * (xr * dzi + xi * dzr);
-          const ner = 2 * (zr * er - zi * ei) + er * er - ei * ei + ar;
-          const nei = 2 * (zr * ei + zi * er) + 2 * er * ei + ai;
-          er = ner; ei = nei; dzr = ndr; dzi = ndi; m++; n++;
-        }
-        const fr = Z[2 * m] + er, fi = Z[2 * m + 1] + ei, mag = fr * fr + fi * fi;
-        if (mag > 1e6) { statIters += n; return smooth(n, mag); }
-        const ddx = fr - sr, ddy = fi - si;
-        if (interior && ddx * ddx + ddy * ddy < 1e-12 * (sr * sr + si * si) && dzr * dzr + dzi * dzi < 0.25) { statIters += n; return -1; }
-        if (++per > perLen) { per = 0; perLen *= 2; sr = fr; si = fi; dzr = 1; dzi = 0; }
-        if (mag < er * er + ei * ei) {
-          // rebase: continue from the start of an orbit through 0 (Mandelbrot: the same reference)
-          er = fr; ei = fi; m = 0;
-          if (julia) { Z = B.Z; len = B.len; T = TB; }
-        } else if (m >= len - 1) { statIters += n; return -2; }
+        if (!back) { statIters += n; return -1; }
+        // re-enter the scaled form: eps = (er, ei) * 2^k, delta rescaled from its exact value
+        const mg = Math.abs(er) + Math.abs(ei);
+        k = mg > 0 ? Math.ceil(Math.log2(mg)) : G;
+        const g = pow2(-k), h = pow2(G - k);
+        er *= g; ei *= g; ar = dR * h; ai = dI * h;
+        force = true;
       }
-      statIters += n;
-      return -1;
     }
 
     // ---- WebAssembly kernels (AssemblyScript, compiled with -O3) ----
@@ -830,7 +862,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 
     onmessage = function (e) {
       const d = e.data;
-      if (d.type === 'orbit') { if (d.slot === 'main') mainRef = d; else if (d.slot === 'exp') expRef = d; else if (d.slot === 'crit') critRef = d; else fixRef = d; return; }
+      if (d.type === 'orbit') {
+        if (d.tinyN && d.tinyN.length) { d.tiny = new Map(); for (let i = 0; i < d.tinyN.length; i++) d.tiny.set(d.tinyN[i], i * 3); }
+        if (d.slot === 'main') mainRef = d; else if (d.slot === 'exp') expRef = d; else if (d.slot === 'crit') critRef = d; else fixRef = d; return; }
       if (d.type === 'exp') { expRows(d); return; }
       const W = d.W, H = d.H, y0 = d.y0, y1 = d.y1, old = d.old;
       let ref = null;
@@ -925,7 +959,20 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const S60 = BigInt(Math.max(0, P - 60)), inv60 = pow2(-Math.min(P, 60));
       const toD = (v) => { const t = v >> S60; return (t >= BIG || t <= -BIG) ? Number(t) * inv60 : toDslow(v); };
       const Z = new Float64Array(2 * (maxIter + 2));
-      let zr = julia ? x : 0n, zi = julia ? y : 0n, n = 1, escaped = false;
+      let zr = julia ? x : 0n, zi = julia ? y : 0n, n = 1, escaped = false, periodic = false, pa = 0, pb = 0;
+      // values below ~1e-280 are also kept as mantissa * 2^e: past 1e600 the orbit can return
+      // closer to 0 than a double can hold, and that step needs the true value
+      const tinyN = [], tinyV = [];
+      const keepTiny = (k, vr, vi) => {
+        const ar = vr < 0n ? -vr : vr, ai = vi < 0n ? -vi : vi, mx = ar > ai ? ar : ai;
+        if (mx === 0n) return;
+        const sh = mx.toString(2).length - 60;
+        const f = (v) => sh >= 0 ? Number(v >> BigInt(sh)) : Number(v);
+        tinyN.push(k); tinyV.push(f(vr), f(vi), Math.max(sh, 0) - P);
+      };
+      // dZ/dc as mantissa * 2^de (it passes 1e308 at deep minibrots), only when wrapping is allowed
+      let dr = 0, di = 0, de = 0;
+      const wrapLog = d.wrap === undefined ? -Infinity : d.wrap;
       Z[0] = julia ? toD(zr) : 0; Z[1] = julia ? toD(zi) : 0;
       for (; n <= maxIter; n++) {
         // two big multiplications per step instead of three: zr^2 - zi^2 = (zr + zi)(zr - zi)
@@ -934,11 +981,31 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         zr = nzr;
         const a = toD(zr), b = toD(zi);
         Z[2 * n] = a; Z[2 * n + 1] = b;
+        if (wrapLog > -Infinity) {
+          // D_n = 2 Z_{n-1} D_{n-1} + 1 (Z of the previous step is still in pa, pb)
+          let nr = 2 * (pa * dr - pb * di), ni = 2 * (pa * di + pb * dr);
+          if (de < 1100) { nr += pow2(-de); }
+          const mg = Math.abs(nr) + Math.abs(ni);
+          if (mg > 1e30 || (mg < 1e-30 && mg > 0)) { const e = Math.round(Math.log2(mg)), f = pow2(-e); nr *= f; ni *= f; de += e; }
+          dr = nr; di = ni; pa = a; pb = b;
+        }
         if (a * a + b * b > 1e6) { escaped = true; n++; break; }
+        // back at 0 to within the double range: the reference sits on a minibrot's centre and
+        // repeats from here, so one period is the whole orbit (the kernel wraps around)
+        // Back at 0 to within the double range. If dropping the remainder moves the reference by
+        // far less than a pixel (|Z_n / D_n| below 2^wrap), the orbit is periodic from here: the
+        // reference sits on a minibrot's centre, one period is the whole orbit and the kernel wraps.
+        if (a === 0 && b === 0 && wrapLog > -Infinity) {
+          const azr = zr < 0n ? -zr : zr, azi = zi < 0n ? -zi : zi, mx = azr > azi ? azr : azi;
+          const lz = mx === 0n ? -Infinity : mx.toString(2).length - P;
+          const ld = de + Math.log2(Math.abs(dr) + Math.abs(di));
+          if (lz - ld < wrapLog) { periodic = true; n++; break; }
+        }
+        if (Math.abs(a) + Math.abs(b) < 1e-280) keepTiny(n, zr, zi);
         if ((n & 4095) === 0) postMessage({ id: d.id, progress: n / maxIter });
       }
       const out = Z.slice(0, 2 * n);
-      postMessage({ id: d.id, Z: out, len: n, escaped: escaped }, [out.buffer]);
+      postMessage({ id: d.id, Z: out, len: n, escaped: escaped, periodic: periodic, tinyN: tinyN, tinyV: tinyV }, [out.buffer]);
     };
   `;
   const workerURL = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
@@ -1057,6 +1124,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     { name: '渦の奥の極小ミニブロ', desc: 'タツノオトシゴの渦の中心から10⁻⁴²だけずれた所にある周期2288のコピー。約10⁸⁰倍で到着します（深いので数分かかります）。',
       re: '-0.775683768009053797469483503934741045728220975848406541031222998345005309334156230126209135',
       im: '0.136467368294690124733274409617848765197764930699273757038258544571569905809469720662121643', end: 4.2e80, period: 2288 },
+    { name: 'ミニブロ→ミニジュリア→ミニブロ', desc: '周期2288のミニブロ（約10⁸¹倍）のすぐ脇を抜け、約10³⁸⁴倍で埋め込みジュリア集合を通り、約10⁶⁸⁷倍で周期82305のミニブロに着きます。ジュリア集合はちょうど2つのミニブロの中間の深さに現れます。とても深いので、着くまでかなり時間がかかります。',
+      re: '-0.77568376800905379746948350393474104572822097584840654103122299834500530933415622979909209029791471786959367815875386849926878401223696534967282093781059308995586201894018239955244696703386803991647329027825600908979102976964355895724549400457503479558604192488594546412386977617868264104532179052454263417697127282678485989407475963312455451333527462048418497425946378699945765187775610661133201267682226307625631985492077798892446971751337548070216966269436411892510458443399845394859712731064650463225999427312464639342684358382035676170101957702875116029644225951604161711590635359536804751242034178041018081982093100369345302951393573877390369619667661365330087748921669364472185495721614127023116702855034914659434381675',
+      im: '0.13646736829469012473327440961784876519776493069927375703825854457156990580946971966157286026083103749868895392069015852860705646873054099571771263038613505671325358170579227525961490677739094168667278155149596570120664494212854494955680211394008207601756475907623542089819727843271629654641764238989561122359162997326093442365109730044823969492573053577460186008540422089839019477460526742429342333705450061401881922301693508935339599764826443816284149681774219982035262048750128461915569249252897189650125885159944452896060985365317957262764402913231572710101482529902236680130182885769866380704487458930544631655910508087673131181787471547285633244121832771467159488554406353089088365626629678940087764875130280840213232875', endL: 686.5,
+      // iterations needed along the way (measured): the escape times jump near each minibrot
+      iterTable: [[60, 0], [81, 70000], [200, 100000], [300, 100000], [384, 200000], [500, 200000], [600, 300000], [640, 400000], [670, 600000], [680, 800000], [687, 1200000]] },
   ];
 
   /* ================= State ================= */
@@ -1100,7 +1172,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     else if (window.matchMedia('(max-width: 640px)').matches || (navigator.hardwareConcurrency || 4) <= 4) quality = 'lite';
   } catch (_) {}
   let useBla = true, statIters = 0, statSkip = 0, lastSkipFrac = -1, lastPertMs = 0;
-  let dive = null, diveIdx = -1, iterFloor = 0, iterPow = 0, returning = false;
+  let dive = null, diveIdx = -1, iterFloor = 0, iterPow = 0, iterTable = null, returning = false;
   // Julia mode: c is fixed (taken from the Mandelbrot view centre) and the view is the z-plane.
   // Rendered in plain double precision, so it stops at the double limit (~10^13).
   let julia = null;            // { cr, ci, reStr, imStr } while in Julia mode
@@ -1117,7 +1189,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   const pow2 = (e) => Math.pow(2, Math.trunc(e / 2)) * Math.pow(2, e - Math.trunc(e / 2));
   const zoomL = () => Math.log10(refScale() / view.scale) - G * LOG10_2;
   const zoomOf = () => Math.pow(10, zoomL());          // Infinity beyond 1e308: use zoomL() there
-  const MAX_L = 600;                                    // deepest zoom offered: 10^600
+  const MAX_L = 700;                                    // deepest zoom offered: 10^700
   function fmtL(L, digits) {
     const e = Math.floor(L), m = Math.pow(10, L - e);
     return `${m.toFixed(digits)}e+${e}`;
@@ -1159,7 +1231,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const powRule = iterPow ? 20 * Math.pow(10, L * iterPow) : 0;
     // the rule of thumb levels off near 10^105 (about 100,000); deeper views that need more get it
     // from the automatic adjustment, which raises the limit when structure is being cut off
-    return { formula: 120 + 60 * Math.pow(Math.min(L, 105), 1.6), floor: Math.max(iterFloor, powRule) };
+    // a destination can also give a table of (depth, iterations), interpolated geometrically
+    let tab = 0;
+    if (iterTable) {
+      const t = iterTable;
+      if (L >= t[t.length - 1][0]) tab = t[t.length - 1][1];
+      else for (let i = 1; i < t.length; i++) if (L < t[i][0]) {
+        const [l0, a] = t[i - 1], [l1, b] = t[i], u = (L - l0) / (l1 - l0);
+        tab = a > 0 ? a * Math.pow(b / a, u) : b * u;
+        break;
+      }
+    }
+    return { formula: 120 + 60 * Math.pow(Math.min(L, 105), 1.6), floor: Math.max(iterFloor, powRule, tab) };
   }
   function maxIterFor(L) {
     const r = iterRule(L);
@@ -1237,7 +1320,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     ensurePrecision();
     view.cx = view.cy = 0;
     target = null; refHint = null; mainRef = null; critRef = null; limitHit = false;
-    baseView = null; doneScale = 0; iterFloor = 0; iterPow = 0; renderEma = 0;
+    baseView = null; doneScale = 0; iterFloor = 0; iterPow = 0; iterTable = null; renderEma = 0;
     autoIter = 0; lastDone = null;
     stopExp(false);
     setAnchorD();
@@ -1414,17 +1497,27 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (r && r.P >= need) {
       const o = refOffset(r);
       const dist = Math.max(Math.abs(o.x) / (W * view.scale), Math.abs(o.y) / (H * view.scale));
-      const ok = r.escaped ? dist < 1 : (r.len - 1 >= renderParams.maxIter && dist < 50);
+      // a periodic reference stands for an endless orbit, but only the general kernel
+      // (used beyond the double exponent) wraps around
+      const ok = r.escaped ? dist < 1 : ((r.periodic ? G < 0 && !julia : r.len - 1 >= renderParams.maxIter) && dist < 50);
       if (ok) { useRef(r, o); return; }
     }
     phase = 'ref';
-    if (dive) { const o = diveOffset(); if (Math.abs(o.cx) < W * view.scale && Math.abs(o.cy) < H * view.scale) refHint = o; }
+    let atDive = false;
+    if (dive) { const o = diveOffset(); if (Math.abs(o.cx) < W * view.scale && Math.abs(o.cy) < H * view.scale) { refHint = o; atDive = true; } }
     const h = refHint && Math.abs(refHint.cx) < W * view.scale && Math.abs(refHint.cy) < H * view.scale ? refHint : { cx: 0, cy: 0 };
-    const myGen = gen;
-    requestRef(h.cx, h.cy, Math.ceil(renderParams.maxIter * 1.5), 'main', (nr) => {
+    const myGen = gen, cb = (nr) => {
       mainRef = nr;
       if (myGen === gen) useRef(nr, refOffset(nr));
-    });
+    };
+    const maxRef = Math.ceil(renderParams.maxIter * 1.5);
+    if (atDive && h === refHint) {
+      // exactly at the dive's destination (not anchor + a double offset): at a minibrot's centre
+      // the orbit then returns to 0 and one period serves as the whole reference
+      const sh = P - dive.P;
+      const x = sh >= 0 ? dive.x << BigInt(sh) : dive.x >> BigInt(-sh), y = sh >= 0 ? dive.y << BigInt(sh) : dive.y >> BigInt(-sh);
+      requestRefAt(x, y, P, maxRef, 'main', cb, undefined, wrapLog());
+    } else requestRef(h.cx, h.cy, maxRef, 'main', cb, wrapLog());
   }
   function useRef(r, o) {
     renderParams.refId = r.id;
@@ -1592,21 +1685,25 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function newRefWorker() { refWorker = new Worker(refURL); refWorker.onmessage = onRefMessage; }
   newRefWorker();
   // reference at an offset from the anchor: a Mandelbrot orbit, or a Julia orbit (z0 there, fixed c)
-  function requestRef(offX, offY, maxIter, slot, cb) {
+  // a reference may be cut to one period when that moves it by less than 2^-40 pixel; only the
+  // general kernel (beyond the double exponent, Mandelbrot) can wrap around
+  function wrapLog() { return G < 0 && !julia ? Math.log2(view.scale) + G - 40 : undefined; }
+  function requestRef(offX, offY, maxIter, slot, cb, wrap) {
     let jc;
     if (julia) {
       const sh = P - julia.bP;
       jc = { cx: sh >= 0 ? julia.bx << BigInt(sh) : julia.bx >> BigInt(-sh), cy: sh >= 0 ? julia.by << BigInt(sh) : julia.by >> BigInt(-sh) };
     }
-    requestRefAt(anchor.x + dblToFixed(offX, P + G), anchor.y + dblToFixed(offY, P + G), P, maxIter, slot, cb, jc);
+    requestRefAt(anchor.x + dblToFixed(offX, P + G), anchor.y + dblToFixed(offY, P + G), P, maxIter, slot, cb, jc, wrap);
   }
-  function requestRefAt(x, y, Pbits, maxIter, slot, cb, jc) {
+  function requestRefAt(x, y, Pbits, maxIter, slot, cb, jc, wrap) {
     if (refPending) { refWorker.terminate(); newRefWorker(); }
     const id = ++refSeq;
     refPending = { id, slot, cb, x, y, P: Pbits, maxIter, t0: performance.now() };
     refProgress = 0;
     const msg = { id, x: x.toString(), y: y.toString(), P: Pbits, maxIter };
     if (jc) { msg.cx = jc.cx.toString(); msg.cy = jc.cy.toString(); }
+    if (wrap !== undefined) msg.wrap = wrap;
     refWorker.postMessage(msg);
   }
   function onRefMessage(e) {
@@ -1614,9 +1711,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (!refPending || d.id !== refPending.id) return;
     if (d.progress !== undefined) { refProgress = d.progress; return; }
     const p = refPending; refPending = null;
-    const r = { id: p.id, x: p.x, y: p.y, P: p.P, maxIter: p.maxIter, len: d.len, escaped: d.escaped, ms: performance.now() - p.t0 };
+    const r = { id: p.id, x: p.x, y: p.y, P: p.P, maxIter: p.maxIter, len: d.len, escaped: d.escaped, periodic: !!d.periodic, tinyN: d.tinyN, tinyV: d.tinyV, ms: performance.now() - p.t0 };
     if (p.slot === 'exp') r.Z = d.Z;   // kept so a pause can hand the same orbit to the normal renderer
-    for (const w of workers) w.postMessage({ type: 'orbit', slot: p.slot, id: p.id, Z: d.Z, len: d.len });
+    for (const w of workers) w.postMessage({ type: 'orbit', slot: p.slot, id: p.id, Z: d.Z, len: d.len, periodic: !!d.periodic, tinyN: d.tinyN, tinyV: d.tinyV });
     if (p.slot === 'fix') lastRef = lastRef || r;
     p.cb(r);
   }
@@ -1723,7 +1820,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (handoff && exp.ref && exp.ref.Z) {
       const r = exp.ref;
       mainRef = { id: r.id, x: r.x, y: r.y, P: r.P, maxIter: r.maxIter, len: r.len, escaped: r.escaped, ms: r.ms };
-      for (const w of workers) w.postMessage({ type: 'orbit', slot: 'main', id: r.id, Z: r.Z, len: r.len });
+      for (const w of workers) w.postMessage({ type: 'orbit', slot: 'main', id: r.id, Z: r.Z, len: r.len, tinyN: r.tinyN, tinyV: r.tinyV });
     }
     if (expGL) expGL.canvas.hidden = true;
     requestRender(0);
@@ -1733,10 +1830,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   // never deeper than the dive's end (the normal renderer would not go further either).
   function rowIter(r) {
     const zMid = refScale() * 0.25 * Math.min(W, H) / r;
-    return expIterFor(Math.min(zMid, dive && isFinite(dive.end) ? dive.end : Infinity));
+    return expIterFor(Math.min(zMid, dive && isFinite(dive.endL) ? Math.pow(10, Math.min(dive.endL, 300)) : Infinity));
   }
   // smallest ring radius the dive can still need (its centre pixel at the end zoom)
-  function expMinR() { return dive && isFinite(dive.end) ? 0.25 * refScale() / dive.end : 0; }
+  function expMinR() { return dive && isFinite(dive.endL) ? 0.25 * refScale() * Math.pow(10, -Math.min(dive.endL, 300)) : 0; }
   // reference orbit at C, precise enough for the rows a little beyond the read-ahead from `row`
   function expRequestRef(row) {
     const ahead = Math.min(exp.HT, Math.ceil(8 * Math.LN2 / exp.delta) + 64);   // about x256 deeper
@@ -1860,7 +1957,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       return;
     }
     view.cx = target.cx; view.cy = target.cy;
-    if (zoomL() >= Math.log10(dive.end)) { arrived(); return; }
+    if (zoomL() >= dive.endL) { arrived(); return; }
     const need = Math.ceil(expRowFor(0.5 * view.scale));
     if (!exp.ready) {
       if (exp.done >= need) { exp.ready = true; expGL.canvas.hidden = false; }
@@ -2010,7 +2107,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         target = diveOffset();
         if (returnToTarget(dt)) {
           // the view was moved away while paused: zoom out and head back first
-        } else if (zoomL() >= Math.log10(dive.end)) {
+        } else if (zoomL() >= dive.endL) {
           arrived();
         } else {
           const px = (target.cx - view.cx) / view.scale + W / 2;
@@ -2290,14 +2387,16 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const dx = decToFixed(d.re, Pd), dy = decToFixed(d.im, Pd);
     // with the exponential map the dive is centred on the destination from the start
     if (useExpMap && expEnsureGL()) goTo(dx, dy, 0, Pd); else goToStrings('-0.6', '0', 0);
-    dive = { name: d.name, x: dx, y: dy, P: Pd, end: d.end };
+    const endL = d.endL !== undefined ? d.endL : Math.log10(d.end);
+    dive = { name: d.name, x: dx, y: dy, P: Pd, endL };
     // near a minibrot of period p, escapes take many multiples of p iterations
     iterFloor = d.period ? d.period * 30 : 0;
+    iterTable = d.iterTable || null;
     iterPow = d.iterPow || 0;
     markDive(i);
-    diveNote.textContent = d.end === Infinity
-      ? `「${d.name}」へ潜っています。終点はなく、上限（約10⁶⁰⁰倍）まで進みます。約10²⁷⁰倍から先は指数マップをやめて通常の描画で潜ります。`
-      : `「${d.name}」へ潜っています。×${d.end.toExponential(1)} で止まります。速さのスライダーで加速できます。`;
+    diveNote.textContent = endL === Infinity
+      ? `「${d.name}」へ潜っています。終点はなく、上限（約10⁷⁰⁰倍）まで進みます。約10²⁷⁰倍から先は指数マップをやめて通常の描画で潜ります。`
+      : `「${d.name}」へ潜っています。×${fmtL(endL, 1)} で止まります。速さのスライダーで加速できます。`;
     setAuto(true);
   }
   const divesEl = $('dives');
