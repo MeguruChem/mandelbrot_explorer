@@ -5,6 +5,8 @@ export let statSkip: f64 = 0;
 // distance estimate of the last escaped point (in c units), 0 when not computed
 export let lastDE: f64 = 0;
 export function heapBase(): usize { return __heap_base; }
+// turn the distance estimate (an extra derivative per step) on or off for the following pixels
+export function setDE(de: i32): void { gDE = de != 0; }
 export function resetStats(): void { statIters = 0; statSkip = 0; }
 
 // per-job parameters
@@ -286,4 +288,250 @@ export function pt(px: f64, py: f64): f64 {
   }
   if (gMode == 0) return ptD(gAbsX + px * gScale, gAbsY - py * gScale, gMaxIter);
   return ptPB(px * gScale + gOx, -py * gScale + gOy, gMode == 2);
+}
+
+// ===================== Extended-range kernel: Julia sets and depths beyond ~1e270 =====================
+// A line-by-line port of ptGen in the page's worker (see the comments there). Inputs are in units
+// of 2^G. Each orbit in memory: Z (len x (re, im)), a BLA header like the one above, and the
+// values that are below the double range: tn = sorted iteration numbers (u32), tv = (re, im,
+// exponent) per entry (f64).
+let aZp: usize = 0, aLen: i32 = 0, aLvp: usize = 0, aTop: i32 = 0, aTn: usize = 0, aTc: i32 = 0, aTv: usize = 0, aPer: bool = false;
+let bZp: usize = 0, bLen: i32 = 0, bLvp: usize = 0, bTop: i32 = 0, bTn: usize = 0, bTc: i32 = 0, bTv: usize = 0;
+let xG: i32 = 0, xJulia: bool = false;
+// current orbit, shared with exactStep
+let cZp: usize = 0, cTn: usize = 0, cTc: i32 = 0, cTv: usize = 0;
+// state shared with exactStep: eps = (xer, xei) 2^xk, delta = (xar, xai) 2^xk, q = (qR, qI) 2^qK
+let xer: f64 = 0, xei: f64 = 0, xar: f64 = 0, xai: f64 = 0, xk: i32 = 0, xdR: f64 = 0, xdI: f64 = 0;
+let qR: f64 = 0, qI: f64 = 0, qK: i32 = 0, qA: f64 = 0, qAdd: f64 = 0;
+
+export function setupGen(G: i32, julia: i32, maxIter: i32, interior: i32,
+  az: usize, alen: i32, alvp: usize, atop: i32, atn: usize, atc: i32, atv: usize, aper: i32,
+  bz: usize, blen: i32, blvp: usize, btop: i32, btn: usize, btc: i32, btv: usize): void {
+  xG = G; xJulia = julia != 0; gMaxIter = maxIter; gInterior = interior != 0; gDE = false;
+  aZp = az; aLen = alen; aLvp = alvp; aTop = atop; aTn = atn; aTc = atc; aTv = atv; aPer = aper != 0;
+  bZp = bz; bLen = blen; bLvp = blvp; bTop = btop; bTn = btn; bTc = btc; bTv = btv;
+}
+
+const TINY_Z: f64 = 1e-60;
+const QBIG: f64 = 1.157920892373162e77, QSMALL: f64 = 8.636168555094445e-78;   // 2^256, 2^-256
+
+// 2^e for any integer e, as the page's pow2 (exact, 0 below the subnormals, Infinity above)
+// @ts-ignore
+@inline function p2n(e: i32): f64 {
+  if (e > 1023) return Infinity;
+  if (e >= -1022) return reinterpret<f64>(<i64>(e + 1023) << 52);
+  if (e >= -1074) return reinterpret<f64>(<i64>1 << <i64>(e + 1074));
+  return 0;
+}
+function pow2(e: i32): f64 {
+  if (e >= -1022 && e <= 1023) return reinterpret<f64>(<i64>(e + 1023) << 52);
+  const h = e / 2;                         // truncates toward 0, like Math.trunc
+  return p2n(h) * p2n(e - h);
+}
+// @ts-ignore
+@inline function ceilLog2(x: f64): i32 { return <i32>Math.ceil(Math.log2(x)); }
+
+function normQ(): void {
+  const mg = Math.abs(qR) + Math.abs(qI);
+  if (mg > 0) {
+    const e = ceilLog2(mg), f = pow2(-e);
+    qR *= f; qI *= f; qK += e;
+    qA = qAdd != 0 ? pow2(min<i32>(1023, -qK)) : 0;
+  }
+}
+// @ts-ignore
+@inline function checkQ(): void { const g = Math.abs(qR) + Math.abs(qI); if (g > QBIG || g < QSMALL) normQ(); }
+// q over a BLA skip; false when it would overflow even from a normalised q
+function skipQ(Ar: f64, Ai: f64, Br: f64, Bi: f64): bool {
+  let nr = Ar * qR - Ai * qI + Br * qA, ni = Ar * qI + Ai * qR + Bi * qA;
+  if (!isFinite<f64>(nr + ni)) {
+    normQ();
+    nr = Ar * qR - Ai * qI + Br * qA; ni = Ar * qI + Ai * qR + Bi * qA;
+    if (!isFinite<f64>(nr + ni)) return false;
+  }
+  qR = nr; qI = ni; checkQ();
+  return true;
+}
+function setDEq(mag: f64): void { const v = de(mag, qR, qI); lastDE = v > 0 ? v * pow2(-qK - xG) : 0; }
+
+// index into tv of iteration m, or -1 (binary search of the sorted tn)
+function tinyAt(m: i32): i32 {
+  let lo: i32 = 0, hi: i32 = cTc - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1, v = <i32>load<u32>(cTn + (<usize>mid << 2));
+    if (v == m) return mid;
+    if (v < m) lo = mid + 1; else hi = mid - 1;
+  }
+  return -1;
+}
+
+// eps' = 2 Z eps + eps^2 + delta with each term at its own exponent (Z near 0)
+function exactStep(zr0: f64, zi0: f64, m: i32): void {
+  let zr = zr0, zi = zi0, ez: i32 = 0;
+  const ti = cTc > 0 ? tinyAt(m) : -1;
+  if (ti >= 0) { const a = cTv + <usize>ti * 24; zr = load<f64>(a); zi = load<f64>(a, 8); ez = <i32>load<f64>(a, 16); }
+  const er = xer, ei = xei, k = xk;
+  if (gDE) {
+    const sz = Math.abs(zr) + Math.abs(zi), se = Math.abs(er) + Math.abs(ei);
+    let nr: f64 = 0, ni: f64 = 0, E: i32 = 0;
+    if (sz > 0 || se > 0) {
+      const X = <i32>Math.ceil(Math.max(sz > 0 ? <f64>ez + Math.log2(sz) : -Infinity, se > 0 ? <f64>k + Math.log2(se) : -Infinity));
+      let xr: f64 = 0, xi: f64 = 0;
+      if (sz > 0) { const f = pow2(ez - X); xr += zr * f; xi += zi * f; }
+      if (se > 0) { const f = pow2(k - X); xr += er * f; xi += ei * f; }
+      nr = 2 * (xr * qR - xi * qI); ni = 2 * (xr * qI + xi * qR); E = X + qK;
+    }
+    const s = Math.abs(nr) + Math.abs(ni);
+    if (s == 0) { qR = qAdd; qI = 0; qK = 0; qA = qAdd; }
+    else {
+      let Ec = <i32>Math.ceil(<f64>E + Math.log2(s));
+      if (qAdd != 0 && Ec < 0) Ec = 0;
+      const f = pow2(E - Ec);
+      qR = nr * f + (qAdd != 0 ? pow2(-Ec) : 0); qI = ni * f; qK = Ec; qA = qAdd != 0 ? pow2(-qK) : 0;
+    }
+  }
+  const t1r = 2 * (zr * er - zi * ei), t1i = 2 * (zr * ei + zi * er);
+  const t2r = er * er - ei * ei, t2i = 2 * er * ei;
+  const s1 = Math.abs(t1r) + Math.abs(t1i), s2 = Math.abs(t2r) + Math.abs(t2i), s3 = Math.abs(xdR) + Math.abs(xdI);
+  const l1 = s1 > 0 ? <f64>(k + ez) + Math.log2(s1) : -Infinity, l2 = s2 > 0 ? <f64>(2 * k) + Math.log2(s2) : -Infinity;
+  const l3 = s3 > 0 ? <f64>xG + Math.log2(s3) : -Infinity;
+  const Ef = Math.ceil(Math.max(l1, Math.max(l2, l3)));
+  if (Ef == -Infinity) { xer = 0; xei = 0; return; }
+  const E = <i32>Ef;
+  let nr: f64 = 0, ni: f64 = 0;
+  if (s1 > 0) { const f = pow2(k + ez - E); nr += t1r * f; ni += t1i * f; }
+  if (s2 > 0) { const f = pow2(2 * k - E); nr += t2r * f; ni += t2i * f; }
+  if (s3 > 0) { const f = pow2(xG - E); xar = xdR * f; xai = xdI * f; nr += xar; ni += xai; } else { xar = 0; xai = 0; }
+  xer = nr; xei = ni; xk = E;
+}
+
+// value of the pixel at delta (dr, di) (units of 2^G) from the reference
+export function ptG(dr: f64, di: f64): f64 {
+  const maxIter = gMaxIter, G = xG, julia = xJulia, wd = gDE;
+  let Z = aZp, len = aLen, lvp = aLvp, top = aTop, wrap = !julia && aPer;
+  cZp = aZp; cTn = aTn; cTc = aTc; cTv = aTv;
+  let k: i32 = G;
+  const dR = julia ? 0 : dr, dI = julia ? 0 : di;
+  xdR = dR; xdI = dI;
+  let er = julia ? dr : 0, ei = julia ? di : 0, ar = dR, ai = dI;
+  let m: i32 = 0, n: i32 = 0;
+  lastDE = 0;
+  qAdd = julia ? 0 : 1; qR = julia ? 1 : 0; qI = 0; qK = 0; qA = qAdd;
+  let force = false;
+  for (;;) {
+    if (k < -900 || force) {
+      const mg = Math.abs(er) + Math.abs(ei);
+      if (mg > 1 || (mg < 6.2e-61 && mg > 0)) { const e = ceilLog2(mg), f = pow2(-e); er *= f; ei *= f; ar *= f; ai *= f; k += e; }
+    }
+    while ((k < -900 || force) && n < maxIter) {
+      let applied = false;
+      if (top >= 1 && m > 0 && !force) {
+        const e2 = er * er + ei * ei, pk = pow2(-k);
+        const mm = m - 1;
+        let lmax: i32 = mm == 0 ? top : <i32>ctz<u32>(<u32>mm);
+        if (lmax > top) lmax = top;
+        for (let l = lmax; l >= 1; l--) {
+          const step = 1 << l;
+          if (m + step > len - 1 || n + step > maxIter) continue;
+          const q = mm >> l;
+          if (<u32>q >= load<u32>(lvp + (<usize>(top + 1 + l) << 2))) continue;
+          const e = <usize>load<u32>(lvp + (<usize>l << 2)) + <usize>q * 40;
+          const R = load<f64>(e, 32), Rs = R * pk;
+          if (R > 0 && e2 < Rs * Rs) {
+            const Ar = load<f64>(e), Ai = load<f64>(e, 8), Br = load<f64>(e, 16), Bi = load<f64>(e, 24);
+            const nr = Ar * er - Ai * ei + Br * ar - Bi * ai;
+            const ni = Ar * ei + Ai * er + Br * ai + Bi * ar;
+            if (!isFinite<f64>(nr + ni)) continue;
+            if (wd && !skipQ(Ar, Ai, Br, Bi)) continue;
+            er = nr; ei = ni; m += step; n += step; statSkip += <f64>step;
+            applied = true;
+            break;
+          }
+        }
+      }
+      if (!applied) {
+        const a = Z + (<usize>m << 4);
+        const zr = load<f64>(a), zi = load<f64>(a, 8);
+        if (zr * zr + zi * zi < TINY_Z) {
+          xer = er; xei = ei; xar = ar; xai = ai; xk = k;
+          exactStep(zr, zi, m);
+          er = xer; ei = xei; ar = xar; ai = xai; k = xk;
+        } else {
+          const ur = 2 * (zr * er - zi * ei) + ar, ui = 2 * (zr * ei + zi * er) + ai;
+          const tr = er * er - ei * ei, ti = 2 * er * ei, sk = pow2(k);
+          er = ur + tr * sk; ei = ui + ti * sk;
+          if (wd) { const t = 2 * (zr * qR - zi * qI) + qA; qI = 2 * (zr * qI + zi * qR); qR = t; checkQ(); }
+        }
+        m++; n++;
+        force = false;
+      }
+      const b = Z + (<usize>m << 4);
+      const zr = load<f64>(b), zi = load<f64>(b, 8), mz = zr * zr + zi * zi;
+      if (mz > 1e6) { statIters += <f64>n; if (wd) setDEq(mz); return smooth(<f64>n, mz); }
+      if (m >= len - 1) { if (wrap) m = 0; else { statIters += <f64>n; return -2; } }
+      const mg = Math.abs(er) + Math.abs(ei);
+      if (mg > 1 || (mg < 6.2e-61 && mg > 0)) { const e = ceilLog2(mg), f = pow2(-e); er *= f; ei *= f; ar *= f; ai *= f; k += e; }
+    }
+    // normal phase
+    const f = pow2(k);
+    er *= f; ei *= f; ar *= f; ai *= f;
+    let dzr: f64 = 1, dzi: f64 = 0, sr: f64 = 0, si: f64 = 0, per: i32 = 0, perLen: i32 = 8, back = false;
+    while (n < maxIter) {
+      let applied = false;
+      if (top >= 1 && m > 0) {
+        const e2 = er * er + ei * ei;
+        const mm = m - 1;
+        let lmax: i32 = mm == 0 ? top : <i32>ctz<u32>(<u32>mm);
+        if (lmax > top) lmax = top;
+        for (let l = lmax; l >= 1; l--) {
+          const step = 1 << l;
+          if (m + step > len - 1 || n + step > maxIter) continue;
+          const q = mm >> l;
+          if (<u32>q >= load<u32>(lvp + (<usize>(top + 1 + l) << 2))) continue;
+          const e = <usize>load<u32>(lvp + (<usize>l << 2)) + <usize>q * 40;
+          const R = load<f64>(e, 32);
+          if (e2 < R * R) {
+            const Ar = load<f64>(e), Ai = load<f64>(e, 8), Br = load<f64>(e, 16), Bi = load<f64>(e, 24);
+            if (wd && !skipQ(Ar, Ai, Br, Bi)) continue;
+            const nr = Ar * er - Ai * ei + Br * ar - Bi * ai;
+            const ni = Ar * ei + Ai * er + Br * ai + Bi * ar;
+            const ndr = Ar * dzr - Ai * dzi, ndi = Ar * dzi + Ai * dzr;
+            er = nr; ei = ni; dzr = ndr; dzi = ndi; m += step; n += step; statSkip += <f64>step;
+            applied = true;
+            break;
+          }
+        }
+      }
+      if (!applied) {
+        const a = Z + (<usize>m << 4);
+        const zr = load<f64>(a), zi = load<f64>(a, 8);
+        if (G < 0 && zr * zr + zi * zi < TINY_Z && er * er + ei * ei < 1e-160) { back = true; break; }
+        const xr = zr + er, xi = zi + ei;
+        const ndr = 2 * (xr * dzr - xi * dzi), ndi = 2 * (xr * dzi + xi * dzr);
+        if (wd) { const t = 2 * (xr * qR - xi * qI) + qA; qI = 2 * (xr * qI + xi * qR); qR = t; checkQ(); }
+        const ner = 2 * (zr * er - zi * ei) + er * er - ei * ei + ar;
+        const nei = 2 * (zr * ei + zi * er) + 2 * er * ei + ai;
+        er = ner; ei = nei; dzr = ndr; dzi = ndi; m++; n++;
+      }
+      const b = Z + (<usize>m << 4);
+      const fr = load<f64>(b) + er, fi = load<f64>(b, 8) + ei, mag = fr * fr + fi * fi;
+      if (mag > 1e6) { statIters += <f64>n; if (wd) setDEq(mag); return smooth(<f64>n, mag); }
+      const ddx = fr - sr, ddy = fi - si;
+      if (gInterior && ddx * ddx + ddy * ddy < 1e-12 * (sr * sr + si * si) && dzr * dzr + dzi * dzi < 0.25) { statIters += <f64>n; return -1; }
+      if (++per > perLen) { per = 0; perLen <<= 1; sr = fr; si = fi; dzr = 1; dzi = 0; }
+      if (mag < er * er + ei * ei) {
+        // rebase: continue from the start of an orbit through 0 (Mandelbrot: the same reference)
+        er = fr; ei = fi; m = 0;
+        if (julia) { Z = bZp; len = bLen; lvp = bLvp; top = bTop; wrap = false; cZp = bZp; cTn = bTn; cTc = bTc; cTv = bTv; }
+      } else if (m >= len - 1) { if (wrap) m = 0; else { statIters += <f64>n; return -2; } }
+    }
+    if (!back) { statIters += <f64>n; return -1; }
+    // re-enter the scaled form: eps = (er, ei) * 2^k, delta rescaled from its exact value
+    const mg = Math.abs(er) + Math.abs(ei);
+    k = mg > 0 ? ceilLog2(mg) : G;
+    const g = pow2(-k), h = pow2(G - k);
+    er *= g; ei *= g; ar = dR * h; ai = dI * h;
+    force = true;
+  }
+  return -1;   // not reached
 }
