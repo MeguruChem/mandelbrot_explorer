@@ -76,7 +76,7 @@ node tools/verify/kernel.js tools/verify/coords/user-disk-4.556e334.txt --row 28
 - `--grid 4 --tol 1`（`--image` と一緒に）：ページの「標準」品質と同じ補間で 1 画面を描く。4 ピクセルおきに計算し、距離推定 × tol がマスを覆う所は補間する
 - `--compare`（`--grid` と一緒に）：全ピクセルも計算して、補間との差と速さの比を出す
 
-**1 画面を PNG にする。** 400×280、反復上限 400 万回で約 4 秒です。
+**1 画面を PNG にする。** 400×280、反復上限 400 万回で約 4 秒です。発散しない点の割合と、発散までの反復回数の分布（最小・中央値・99%・最大）も出します。ダイブの反復表（`iterTable`）はこの最大値から決めています。
 
 ```bash
 node tools/verify/kernel.js tools/verify/coords/nucleus-p82305.txt --image p82305.png --size 400x280 --max-iter 4000000

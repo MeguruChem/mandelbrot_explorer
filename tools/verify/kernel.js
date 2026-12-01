@@ -80,7 +80,7 @@ if (a.row !== undefined) {
   t0 = Date.now();
   const v = row(y);
   const ms = Date.now() - t0;
-  const list = a.points ? [a.points, ...a._.slice(1)] : ['0', '100', '200', '300', '400', '500', '600', '700', String(W - 1)];
+  const list = a.points ? [a.points, ...a._.slice(1)] : [0, 1, 2, 3, 4, 5, 6, 7].map((k) => String(Math.round(k * W / 8))).concat(String(W - 1));
   for (const p of list) {
     const [x, yy] = p.split(',').map(Number);
     if (yy !== undefined && yy !== y) { console.log(`${p}: not on row ${y}`); continue; }
@@ -96,6 +96,16 @@ if (a.image) {
   const vals = grid > 1 ? frame(grid, tol) : Array.from({ length: H }, (_, y) => row(y));
   const sec = (Date.now() - t0) / 1000;
   console.log(`frame ${W}x${H}${grid > 1 ? ` (grid ${grid}, tol ${tol})` : ''}: ${sec.toFixed(1)} s`);
+  {
+    // how much of the frame escaped, and how many iterations that took (to set iteration limits)
+    const esc = [];
+    let none = 0, glitch = 0;
+    for (const r of vals) for (const v of r) { if (v >= 0) esc.push(v); else if (v === -1) none++; else glitch++; }
+    esc.sort((p, q) => p - q);
+    const q = (f) => esc.length ? esc[Math.min(esc.length - 1, Math.floor(f * esc.length))].toFixed(0) : '-';
+    console.log(`escaped ${(esc.length / (W * H) * 100).toFixed(1)}%, no escape ${(none / (W * H) * 100).toFixed(1)}%` +
+      (glitch ? `, reference ran out ${glitch} px` : '') + `; iterations min ${q(0)} / median ${q(0.5)} / 99% ${q(0.99)} / max ${q(1)}`);
+  }
   if (grid > 1 && a.compare) {
     t0 = Date.now();
     const ex = Array.from({ length: H }, (_, y) => row(y));
