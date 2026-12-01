@@ -195,7 +195,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   <aside id="panel">
     <div class="p-fixed">
       <div class="p-head">
-        <h1>マンデルブロ・エクスプローラー<small>z ← z² + c ／ 摂動論＋BLAで 10²⁹⁰ 倍まで</small></h1>
+        <h1>マンデルブロ・エクスプローラー<small>z ← z² + c ／ 摂動論＋BLA＋拡張指数で 10⁷⁰⁰ 倍まで</small></h1>
         <button class="ghost" id="toggle" aria-expanded="true" aria-controls="ptabs pbody">たたむ</button>
       </div>
       <div class="kind" role="group" aria-label="描く集合">
@@ -247,6 +247,12 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 
       <section class="pane" id="pane-dest" role="tabpanel" aria-labelledby="tab-dest" hidden>
         <p class="note only-julia-note" id="destJuliaNote" hidden>ここの行き先はマンデルブロ集合の場所です。選ぶとマンデルブロ集合に戻って移動します。</p>
+        <label class="check" for="useExpMap">
+          <input type="checkbox" id="useExpMap" checked>
+          <span>ダイブを指数マップで描く
+            <small>目的地を中心に、半径を対数で並べた円環状の地図を先読みして計算し、画面はGPUでその地図から描きます。先読みが間に合う速さで進むので、描き直しを待たずにくっきり見えたまま潜れます。</small>
+          </span>
+        </label>
         <div class="field">
           <span class="lbl">有名な点へダイブ</span>
           <div class="dives" id="dives"></div>
@@ -284,6 +290,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <p class="note">4ピクセルおきの格子点だけ計算し、各点の「集合までの推定距離」の円がマス全体を覆うとき（＝マスの中に集合がなさそうなとき）だけ、中を補間します。補間は色の元の値ではなく、集合の外側でなめらかな「ポテンシャル」の上で行います。標準は推定距離そのもの、軽量はその4倍の円で判定します。自動ズーム中は格子点だけ計算して、なめらかに埋めます。</p>
         </div>
         <hr>
+        <label class="check" for="powerSave">
+          <input type="checkbox" id="powerSave">
+          <span>省電力（スマホ向け）
+            <small>計算に使うスレッドを3つまでにし、画面の更新を毎秒30回に抑え、ダイブの先読みも短くします。発熱と電池の消費が減るかわりに、少し遅くなります。</small>
+          </span>
+        </label>
+        <hr>
         <label class="check" for="useWasm">
           <input type="checkbox" id="useWasm" checked>
           <span>WebAssemblyで計算する
@@ -315,10 +328,16 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           </span>
         </label>
         <hr>
+        <label class="check" for="autoIter">
+          <input type="checkbox" id="autoIter" checked>
+          <span>反復上限を自動で調整する
+            <small>描き終えるたびに、発散したピクセルの反復回数を調べます。上限ぎりぎりで発散した点が多ければ上限を上げて描き直し、余裕があれば必要な分まで下げます。</small>
+          </span>
+        </label>
         <div class="field">
           <label for="iters">反復回数の倍率 <output id="itersOut"></output></label>
           <input type="range" id="iters" min="-1" max="3" step="0.25" value="0">
-          <p class="note">境界付近が黒くつぶれるときは上げてください。計算は遅くなります。</p>
+          <p class="note">自動調整の結果に、さらに掛ける倍率です。境界付近が黒くつぶれるときは上げてください。計算は遅くなります。</p>
         </div>
       </section>
       <section class="pane" id="pane-look" role="tabpanel" aria-labelledby="tab-look" hidden></section>
@@ -367,7 +386,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   // Pixel worker: plain double iteration, or perturbation (+BLA) against a reference orbit,
   // with adaptive "guessing": compute a coarse grid, interpolate smooth cells, refine the rest.
   const workerSrc = `
-    let mainRef = null, fixRef = null;
+    let mainRef = null, fixRef = null, expRef = null, critRef = null;
     var statIters = 0, statSkip = 0, lastDE = 0, wantDE = false;
     // |z| log|z| / |dz/dc|: about the distance from c to the set
     function deOf(mag, dcr, dci) {
@@ -425,15 +444,17 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     // Level l merges two level l-1 entries x then y:
     //   A = Ay Ax, B = Ay Bx + By, R = max(0, min(Rx, (Ry - |Bx| cmax) / |Ax|))
     // so one entry skips 2^l iterations starting at m = idx * 2^l + 1.
-    function buildBLA(Z, len, cmax) {
+    // lc = log2 of the |delta| bound (in absolute units). Carried as a log so it does not
+    // underflow to 0 past 1e308, which would let the radii ignore the |B|*|delta| growth.
+    function buildBLA(Z, len, lc, noDelta) {
       const n0 = len - 2;
       const levels = [null];
-      if (n0 < 2) return { cmax: cmax, levels: levels };
+      if (n0 < 2) return { lc: lc, levels: levels, noDelta: !!noDelta };
       const eps = Math.pow(2, -24);
       let prev = new Float64Array(n0 * 5);
       for (let i = 0; i < n0; i++) {
         const m = i + 1, zr = Z[2 * m], zi = Z[2 * m + 1], k = i * 5;
-        prev[k] = 2 * zr; prev[k + 1] = 2 * zi; prev[k + 2] = 1; prev[k + 3] = 0;
+        prev[k] = 2 * zr; prev[k + 1] = 2 * zi; prev[k + 2] = noDelta ? 0 : 1; prev[k + 3] = 0;   // Julia: no +delta term
         prev[k + 4] = eps * Math.sqrt(zr * zr + zi * zi);
       }
       levels[0] = prev;
@@ -449,14 +470,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           L[k + 2] = ayr * bxr - ayi * bxi + byr;
           L[k + 3] = ayr * bxi + ayi * bxr + byi;
           const ax = Math.sqrt(axr * axr + axi * axi), bx = Math.sqrt(bxr * bxr + bxi * bxi);
-          const r = ax > 0 ? (ry - bx * cmax) / ax : rx;
-          L[k + 4] = Math.max(0, Math.min(rx, r));
+          const bc = bx > 0 && lc > -Infinity ? Math.pow(2, Math.log2(bx) + lc) : 0;
+          const r = ax > 0 ? (ry - bc) / ax : (ry === ry ? rx : NaN);
+          // a coefficient past the double range (|B| can exceed 1e308 beyond 1e300 zoom) makes
+          // the skip unusable: NaN fails every radius test and spreads to the levels above
+          L[k + 4] = isFinite(L[k] + L[k + 1] + L[k + 2] + L[k + 3]) ? Math.max(0, Math.min(rx, r)) : NaN;
         }
         levels.push(L);
         prev = L; count = nc;
       }
-      return { cmax: cmax, levels: levels };
+      return { lc: lc, levels: levels, noDelta: !!noDelta };
     }
+    const blaStale = (T, lc, nd) => !T || T.noDelta !== !!nd || lc > T.lc || lc < T.lc - 6;
 
     // eps_{n+1} = 2 Z_m eps + eps^2 + delta ; rebase to the start of the reference when
     // |z| < |eps| (Zhuoran). Returns -2 when the reference ran out (glitch).
@@ -512,6 +537,162 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       }
       statIters += n;
       return -1;
+    }
+
+    // ---- General perturbation kernel: Julia sets and depths beyond the double exponent ----
+    // Inputs are in units of 2^G (G = 0 normally, very negative beyond ~1e270).
+    // Mandelbrot: eps starts at 0 and delta is added every step; Julia: eps starts at delta and
+    //   nothing is added, and a rebase switches to the critical orbit B (B_0 = 0), so that
+    //   eps = z keeps full precision.
+    // While eps is below the double range it is kept as (er, ei) * 2^k ("scaled phase"); there
+    //   2 Z eps normally dominates, the step is effectively linear and BLA applies unchanged.
+    //   Once 2^k reaches the double range everything is converted and the normal loop runs.
+    // Where the reference passes close to 0 (every period at a deep minibrot) 2 Z eps no longer
+    //   dominates: eps' = eps^2 + delta can be hundreds of binary orders below eps. That step adds
+    //   the three terms each with its own exponent, and the normal loop hands such steps back to
+    //   the scaled form, since in plain doubles eps^2 and delta would underflow to 0.
+    // A periodic reference (it hit 0 exactly: the centre of a minibrot) wraps around to Z_0 = 0.
+    const pow2 = (e) => Math.pow(2, Math.trunc(e / 2)) * Math.pow(2, e - Math.trunc(e / 2));
+    const TINY_Z = 1e-60;      // |Z|^2 below this: the step near 0 is done exactly
+    function ptGen(dr, di, maxIter, G, julia, A, TA, B, TB, interior) {
+      let Z = A.Z, len = A.len, T = TA, wrap = !julia && !!A.periodic, tiny = A.tiny, tinyV = A.tinyV;
+      let k = G;
+      const dR = julia ? 0 : dr, dI = julia ? 0 : di;      // delta in units of 2^G
+      let er = julia ? dr : 0, ei = julia ? di : 0, ar = dR, ai = dI;
+      let m = 0, n = 0;
+      lastDE = 0;
+      // keep |eps| scaled to within (2^-200, 1], so A * eps of a BLA skip cannot overflow and 2^k
+      // tracks the true size of eps (a skip can grow it by hundreds of binary orders at once)
+      const norm = () => {
+        const mg = Math.abs(er) + Math.abs(ei);
+        if (mg > 1 || (mg < 6.2e-61 && mg > 0)) { const e = Math.ceil(Math.log2(mg)), f = pow2(-e); er *= f; ei *= f; ar *= f; ai *= f; k += e; }
+      };
+      // eps' = 2 Z eps + eps^2 + delta with each term at its own exponent (Z near 0)
+      const exactStep = (zr, zi) => {
+        let ez = 0;
+        const ti = tiny ? tiny.get(m) : undefined;
+        if (ti !== undefined) { zr = tinyV[ti]; zi = tinyV[ti + 1]; ez = tinyV[ti + 2]; }
+        const t1r = 2 * (zr * er - zi * ei), t1i = 2 * (zr * ei + zi * er);
+        const t2r = er * er - ei * ei, t2i = 2 * er * ei;
+        const s1 = Math.abs(t1r) + Math.abs(t1i), s2 = Math.abs(t2r) + Math.abs(t2i), s3 = Math.abs(dR) + Math.abs(dI);
+        const l1 = s1 > 0 ? k + ez + Math.log2(s1) : -Infinity, l2 = s2 > 0 ? 2 * k + Math.log2(s2) : -Infinity;
+        const l3 = s3 > 0 ? G + Math.log2(s3) : -Infinity;
+        const E = Math.ceil(Math.max(l1, l2, l3));
+        if (E === -Infinity) { er = 0; ei = 0; return; }
+        let nr = 0, ni = 0;
+        if (s1 > 0) { const f = pow2(k + ez - E); nr += t1r * f; ni += t1i * f; }
+        if (s2 > 0) { const f = pow2(2 * k - E); nr += t2r * f; ni += t2i * f; }
+        if (s3 > 0) { const f = pow2(G - E); ar = dR * f; ai = dI * f; nr += ar; ni += ai; } else { ar = 0; ai = 0; }
+        er = nr; ei = ni; k = E;
+      };
+      let force = false;
+      for (;;) {
+        if (k < -900 || force) norm();
+        while ((k < -900 || force) && n < maxIter) {
+          let applied = false;
+          if (T && m > 0 && !force) {
+            const lv = T.levels, top = lv.length - 1;
+            if (top >= 1) {
+              const e2 = er * er + ei * ei, pk = pow2(-k);
+              const mm = m - 1;
+              let lmax = mm === 0 ? top : 31 - Math.clz32(mm & -mm);
+              if (lmax > top) lmax = top;
+              for (let l = lmax; l >= 1; l--) {
+                const step = 1 << l;
+                if (m + step > len - 1 || n + step > maxIter) continue;
+                const L = lv[l], q = (mm >> l) * 5;
+                if (q + 4 >= L.length) continue;
+                const Rs = L[q + 4] * pk;            // radius in the same scaled units (may be Infinity)
+                if (L[q + 4] > 0 && e2 < Rs * Rs) {
+                  const Ar = L[q], Ai = L[q + 1], Br = L[q + 2], Bi = L[q + 3];
+                  const nr = Ar * er - Ai * ei + Br * ar - Bi * ai;
+                  const ni = Ar * ei + Ai * er + Br * ai + Bi * ar;
+                  if (!isFinite(nr + ni)) continue;
+                  er = nr; ei = ni; m += step; n += step; statSkip += step;
+                  applied = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (!applied) {
+            const zr = Z[2 * m], zi = Z[2 * m + 1];
+            if (zr * zr + zi * zi < TINY_Z) exactStep(zr, zi);
+            else {
+              // eps' = (2 Z eps + delta) * 2^k + eps^2 * 2^(2k); here the square is negligible
+              const ur = 2 * (zr * er - zi * ei) + ar, ui = 2 * (zr * ei + zi * er) + ai;
+              const tr = er * er - ei * ei, ti = 2 * er * ei, sk = pow2(k);
+              er = ur + tr * sk; ei = ui + ti * sk;
+            }
+            m++; n++;
+            force = false;
+          }
+          const zr = Z[2 * m], zi = Z[2 * m + 1], mz = zr * zr + zi * zi;   // eps is negligible here
+          if (mz > 1e6) { statIters += n; return smooth(n, mz); }
+          if (m >= len - 1) { if (wrap) m = 0; else { statIters += n; return -2; } }
+          norm();
+        }
+        // normal phase
+        const f = pow2(k);
+        er *= f; ei *= f; ar *= f; ai *= f;
+        let dzr = 1, dzi = 0, sr = 0, si = 0, per = 0, perLen = 8, back = false;
+        while (n < maxIter) {
+          let applied = false;
+          if (T && m > 0) {
+            const lv = T.levels, top = lv.length - 1;
+            if (top >= 1) {
+              const e2 = er * er + ei * ei;
+              const mm = m - 1;
+              let lmax = mm === 0 ? top : 31 - Math.clz32(mm & -mm);
+              if (lmax > top) lmax = top;
+              for (let l = lmax; l >= 1; l--) {
+                const step = 1 << l;
+                if (m + step > len - 1 || n + step > maxIter) continue;
+                const L = lv[l], q = (mm >> l) * 5;
+                if (q + 4 >= L.length) continue;
+                const R = L[q + 4];
+                if (e2 < R * R) {
+                  const Ar = L[q], Ai = L[q + 1], Br = L[q + 2], Bi = L[q + 3];
+                  const nr = Ar * er - Ai * ei + Br * ar - Bi * ai;
+                  const ni = Ar * ei + Ai * er + Br * ai + Bi * ar;
+                  const ndr = Ar * dzr - Ai * dzi, ndi = Ar * dzi + Ai * dzr;
+                  er = nr; ei = ni; dzr = ndr; dzi = ndi; m += step; n += step; statSkip += step;
+                  applied = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (!applied) {
+            const zr = Z[2 * m], zi = Z[2 * m + 1];
+            // near 0 with a small eps, eps^2 and delta fall below the double range: back to the
+            // scaled form for this step
+            if (G < 0 && zr * zr + zi * zi < TINY_Z && er * er + ei * ei < 1e-160) { back = true; break; }
+            const xr = zr + er, xi = zi + ei;
+            const ndr = 2 * (xr * dzr - xi * dzi), ndi = 2 * (xr * dzi + xi * dzr);
+            const ner = 2 * (zr * er - zi * ei) + er * er - ei * ei + ar;
+            const nei = 2 * (zr * ei + zi * er) + 2 * er * ei + ai;
+            er = ner; ei = nei; dzr = ndr; dzi = ndi; m++; n++;
+          }
+          const fr = Z[2 * m] + er, fi = Z[2 * m + 1] + ei, mag = fr * fr + fi * fi;
+          if (mag > 1e6) { statIters += n; return smooth(n, mag); }
+          const ddx = fr - sr, ddy = fi - si;
+          if (interior && ddx * ddx + ddy * ddy < 1e-12 * (sr * sr + si * si) && dzr * dzr + dzi * dzi < 0.25) { statIters += n; return -1; }
+          if (++per > perLen) { per = 0; perLen *= 2; sr = fr; si = fi; dzr = 1; dzi = 0; }
+          if (mag < er * er + ei * ei) {
+            // rebase: continue from the start of an orbit through 0 (Mandelbrot: the same reference)
+            er = fr; ei = fi; m = 0;
+            if (julia) { Z = B.Z; len = B.len; T = TB; wrap = false; tiny = B.tiny; tinyV = B.tinyV; }
+          } else if (m >= len - 1) { if (wrap) m = 0; else { statIters += n; return -2; } }
+        }
+        if (!back) { statIters += n; return -1; }
+        // re-enter the scaled form: eps = (er, ei) * 2^k, delta rescaled from its exact value
+        const mg = Math.abs(er) + Math.abs(ei);
+        k = mg > 0 ? Math.ceil(Math.log2(mg)) : G;
+        const g = pow2(-k), h = pow2(G - k);
+        er *= g; ei *= g; ar = dR * h; ai = dI * h;
+        force = true;
+      }
     }
 
     // ---- WebAssembly kernels (AssemblyScript, compiled with -O3) ----
@@ -638,23 +819,82 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       return out;
     }
 
+    // ---- exponential map rows ----
+    // Row j covers the circle of radius r = R0 exp(-(row + 1/2) delta) around the reference
+    // point C; column k is the angle 2 pi (k + 1/2) / N. Each sample is the perturbation
+    // delta = r e^{i theta} from C, so the reference orbit is C's own orbit.
+    let cosT = null, sinT = null;
+    function expRows(d) {
+      const N = d.N, rows = d.rows, out = new Float32Array(rows * N);
+      const ref = d.dbl ? null : (expRef && expRef.id === d.refId ? expRef : null);
+      if (!ref && !d.dbl) { out.fill(-2); postMessage({ type: 'exp', gen: d.gen, row0: d.row0, rows, buf: out }, [out.buffer]); return; }
+      if (!cosT || cosT.length !== N) {
+        cosT = new Float64Array(N); sinT = new Float64Array(N);
+        for (let k = 0; k < N; k++) { const th = 2 * Math.PI * (k + 0.5) / N; cosT[k] = Math.cos(th); sinT[k] = Math.sin(th); }
+      }
+      let T = null;
+      if (ref && d.bla) {
+        { const lc = Math.log2(d.cmax) + 1; if (blaStale(ref.bla, lc, false)) ref.bla = buildBLA(ref.Z, ref.len, lc, false); }
+        T = ref.bla;
+      }
+      statIters = 0; statSkip = 0; wantDE = false;
+      let f, f2 = null, usedWasm = false;
+      if (wasm && d.wasm) {
+        if (ref) layout(ref, T);
+        // scale 1: pt(px, py) evaluates C + (px, -py), either as a perturbation of C's orbit or,
+        // for shallow rows (d.dbl), directly in double around absX/absY = C
+        wasm.setup(1, 0, 0, d.cx || 0, d.cy || 0, d.maxIter, ref ? (T ? 2 : 1) : 0, zOff, ref ? ref.len : 0, hdrOff, top, d.interior ? 1 : 0, 0, 0, 0, 0);
+        wasm.resetStats();
+        f = (a, b) => wasm.pt(a, -b);
+        usedWasm = true;
+        if (hasSimd && d.simd) { const o0 = wasm.out0, o1 = wasm.out1; f2 = (a, b, c, e, i) => { wasm.pt2(a, -b, c, -e); out[i] = o0.value; out[i + 1] = o1.value; }; }
+      } else if (ref) f = (a, b) => ptPB(a, b, d.maxIter, ref.Z, ref.len, T, d.interior);
+      else f = (a, b) => ptD(d.cx + a, d.cy + b, d.maxIter);
+      for (let j = 0; j < rows; j++) {
+        const r = Math.exp(d.lnR0 - (d.row0 + j + 0.5) * d.delta), base = j * N;
+        let k = 0;
+        if (f2) for (; k + 1 < N; k += 2) f2(r * cosT[k], r * sinT[k], r * cosT[k + 1], r * sinT[k + 1], base + k);
+        for (; k < N; k++) out[base + k] = f(r * cosT[k], r * sinT[k]);
+      }
+      const iters = usedWasm ? wasm.statIters.value : statIters;
+      postMessage({ type: 'exp', gen: d.gen, row0: d.row0, rows, buf: out, iters }, [out.buffer]);
+    }
+
     onmessage = function (e) {
       const d = e.data;
-      if (d.type === 'orbit') { if (d.slot === 'main') mainRef = d; else fixRef = d; return; }
+      if (d.type === 'orbit') {
+        if (d.tinyN && d.tinyN.length) { d.tiny = new Map(); for (let i = 0; i < d.tinyN.length; i++) d.tiny.set(d.tinyN[i], i * 3); }
+        if (d.slot === 'main') mainRef = d; else if (d.slot === 'exp') expRef = d; else if (d.slot === 'crit') critRef = d; else fixRef = d; return; }
+      if (d.type === 'exp') { expRows(d); return; }
       const W = d.W, H = d.H, y0 = d.y0, y1 = d.y1, old = d.old;
       let ref = null;
       if (d.pert) ref = (mainRef && mainRef.id === d.refId) ? mainRef : (fixRef && fixRef.id === d.refId) ? fixRef : null;
       let T = null;
-      if (ref && d.bla) {
+      if (ref && d.bla && !d.julia && !((d.G || 0) < 0)) {
         // the table's radii depend on the largest |delta| in the image; rebuild when it no longer fits
-        if (!ref.bla || d.cmax > ref.bla.cmax || d.cmax < ref.bla.cmax / 64) ref.bla = buildBLA(ref.Z, ref.len, d.cmax * 2);
+        { const lc = Math.log2(d.cmax) + 1; if (blaStale(ref.bla, lc, false)) ref.bla = buildBLA(ref.Z, ref.len, lc, false); }
         T = ref.bla;
       }
       let f, f2 = null, usedWasm = false, getDE = () => lastDE;
       const needDE = !old && d.grid > 1 && d.tol !== Infinity;
       wantDE = needDE;
       statIters = 0; statSkip = 0;
-      if (wasm && d.wasm && (ref || !d.pert)) {
+      const general = ref && (d.julia || (d.G || 0) < 0);
+      if (general) {
+        // Julia perturbation or beyond the double exponent: the general JavaScript kernel
+        const G = d.G || 0;
+        let TA = null, TB = null, B = ref;
+        if (d.julia) B = critRef && critRef.id === d.critId ? critRef : null;
+        if (d.bla) {
+          const lc = Math.log2(d.cmax) + G + 1;   // log2 |delta| bound in absolute units
+          if (blaStale(ref.bla, lc, d.julia)) ref.bla = buildBLA(ref.Z, ref.len, lc, d.julia);
+          TA = ref.bla;
+          if (B && B !== ref) { if (!B.bla || !B.bla.noDelta) B.bla = buildBLA(B.Z, B.len, -Infinity, true); TB = B.bla; }
+          else TB = TA;
+        }
+        if (d.julia && !B) f = () => -2;
+        else f = (x, y) => ptGen((x + 0.5 - W / 2) * d.scale + d.ox, -(y + 0.5 - H / 2) * d.scale + d.oy, d.maxIter, G, !!d.julia, ref, TA, B, TB, d.interior);
+      } else if (wasm && d.wasm && (ref || !d.pert)) {
         if (ref) layout(ref, T);
         wasm.setup(d.scale, d.ox, d.oy, d.absX, d.absY, d.maxIter, ref ? (T ? 2 : 1) : 0, zOff, ref ? ref.len : 0, hdrOff, top, d.interior ? 1 : 0, needDE ? 1 : 0, d.julia ? 1 : 0, d.jcr || 0, d.jci || 0);
         wasm.resetStats();
@@ -681,9 +921,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       let out;
       if (old) {
         out = old;
+        // recompute only the marked pixels: -2 = glitch (fix pass), -3 = not known yet (reused picture)
+        const need = d.need === undefined ? -2 : d.need;
         for (let y = y0; y < y1; y++) for (let x = 0; x < W; x++) {
           const i = (y - y0) * W + x;
-          if (out[i] === -2) out[i] = f(x, y);
+          if (out[i] === need) out[i] = f(x, y);
         }
       } else out = strip(d, f, getDE, f2);
       const iters = usedWasm ? wasm.statIters.value : statIters, skipped = usedWasm ? wasm.statSkip.value : statSkip;
@@ -696,21 +938,74 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     onmessage = function (e) {
       const d = e.data;
       const x = BigInt(d.x), y = BigInt(d.y), P = d.P, maxIter = d.maxIter;
+      // Julia orbit: z0 = (x, y), z <- z^2 + c with c = (d.cx, d.cy); Mandelbrot: z0 = 0, c = (x, y)
+      const julia = d.cx !== undefined;
+      const cX = julia ? BigInt(d.cx) : x, cY = julia ? BigInt(d.cy) : y;
       const Pb = BigInt(P), P1 = BigInt(P - 1);
-      const sh = Math.max(0, P - 60), S = BigInt(sh), inv = Math.pow(2, -(P - sh));
+      // BigInt fixed point -> double with full relative precision. Taking only the top 60 bits
+      // of the fraction would round |z| < ~1e-18 to 0: an orbit that returns close to 0 (the
+      // reference at a minibrot's centre does so every period) would then be wrong, and the
+      // perturbed pixels with it. Small values are re-read with a smaller shift instead.
+      const BIG = 9007199254740992n;   // 2^53
+      const pow2 = (e) => Math.pow(2, Math.trunc(e / 2)) * Math.pow(2, e - Math.trunc(e / 2));
+      const toDslow = (v) => {
+        for (let s = P - 60; ; s -= 60) {
+          if (s <= 0) return Number(v) * pow2(-P);
+          const t = v >> BigInt(s);
+          if (t >= BIG || t <= -BIG) return Number(t) * pow2(s - P);
+        }
+      };
+      // common case first: one fixed shift is enough unless |v| is below ~2^-7
+      const S60 = BigInt(Math.max(0, P - 60)), inv60 = pow2(-Math.min(P, 60));
+      const toD = (v) => { const t = v >> S60; return (t >= BIG || t <= -BIG) ? Number(t) * inv60 : toDslow(v); };
       const Z = new Float64Array(2 * (maxIter + 2));
-      let zr = 0n, zi = 0n, n = 1, escaped = false;
+      let zr = julia ? x : 0n, zi = julia ? y : 0n, n = 1, escaped = false, periodic = false, pa = 0, pb = 0;
+      // values below ~1e-280 are also kept as mantissa * 2^e: past 1e600 the orbit can return
+      // closer to 0 than a double can hold, and that step needs the true value
+      const tinyN = [], tinyV = [];
+      const keepTiny = (k, vr, vi) => {
+        const ar = vr < 0n ? -vr : vr, ai = vi < 0n ? -vi : vi, mx = ar > ai ? ar : ai;
+        if (mx === 0n) return;
+        const sh = mx.toString(2).length - 60;
+        const f = (v) => sh >= 0 ? Number(v >> BigInt(sh)) : Number(v);
+        tinyN.push(k); tinyV.push(f(vr), f(vi), Math.max(sh, 0) - P);
+      };
+      // dZ/dc as mantissa * 2^de (it passes 1e308 at deep minibrots), only when wrapping is allowed
+      let dr = 0, di = 0, de = 0;
+      const wrapLog = d.wrap === undefined ? -Infinity : d.wrap;
+      Z[0] = julia ? toD(zr) : 0; Z[1] = julia ? toD(zi) : 0;
       for (; n <= maxIter; n++) {
-        const nzr = ((zr * zr - zi * zi) >> Pb) + x;
-        zi = ((zr * zi) >> P1) + y;
+        // two big multiplications per step instead of three: zr^2 - zi^2 = (zr + zi)(zr - zi)
+        const nzr = (((zr + zi) * (zr - zi)) >> Pb) + cX;
+        zi = ((zr * zi) >> P1) + cY;
         zr = nzr;
-        const a = Number(zr >> S) * inv, b = Number(zi >> S) * inv;
+        const a = toD(zr), b = toD(zi);
         Z[2 * n] = a; Z[2 * n + 1] = b;
+        if (wrapLog > -Infinity) {
+          // D_n = 2 Z_{n-1} D_{n-1} + 1 (Z of the previous step is still in pa, pb)
+          let nr = 2 * (pa * dr - pb * di), ni = 2 * (pa * di + pb * dr);
+          if (de < 1100) { nr += pow2(-de); }
+          const mg = Math.abs(nr) + Math.abs(ni);
+          if (mg > 1e30 || (mg < 1e-30 && mg > 0)) { const e = Math.round(Math.log2(mg)), f = pow2(-e); nr *= f; ni *= f; de += e; }
+          dr = nr; di = ni; pa = a; pb = b;
+        }
         if (a * a + b * b > 1e6) { escaped = true; n++; break; }
+        // back at 0 to within the double range: the reference sits on a minibrot's centre and
+        // repeats from here, so one period is the whole orbit (the kernel wraps around)
+        // Back at 0 to within the double range. If dropping the remainder moves the reference by
+        // far less than a pixel (|Z_n / D_n| below 2^wrap), the orbit is periodic from here: the
+        // reference sits on a minibrot's centre, one period is the whole orbit and the kernel wraps.
+        if (a === 0 && b === 0 && wrapLog > -Infinity) {
+          const azr = zr < 0n ? -zr : zr, azi = zi < 0n ? -zi : zi, mx = azr > azi ? azr : azi;
+          const lz = mx === 0n ? -Infinity : mx.toString(2).length - P;
+          const ld = de + Math.log2(Math.abs(dr) + Math.abs(di));
+          if (lz - ld < wrapLog) { periodic = true; n++; break; }
+        }
+        if (Math.abs(a) + Math.abs(b) < 1e-280) keepTiny(n, zr, zi);
         if ((n & 4095) === 0) postMessage({ id: d.id, progress: n / maxIter });
       }
       const out = Z.slice(0, 2 * n);
-      postMessage({ id: d.id, Z: out, len: n, escaped: escaped }, [out.buffer]);
+      postMessage({ id: d.id, Z: out, len: n, escaped: escaped, periodic: periodic, tinyN: tinyN, tinyV: tinyV }, [out.buffer]);
     };
   `;
   const workerURL = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
@@ -829,6 +1124,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     { name: '渦の奥の極小ミニブロ', desc: 'タツノオトシゴの渦の中心から10⁻⁴²だけずれた所にある周期2288のコピー。約10⁸⁰倍で到着します（深いので数分かかります）。',
       re: '-0.775683768009053797469483503934741045728220975848406541031222998345005309334156230126209135',
       im: '0.136467368294690124733274409617848765197764930699273757038258544571569905809469720662121643', end: 4.2e80, period: 2288 },
+    { name: 'ミニブロ→ミニジュリア→ミニブロ', desc: '周期2288のミニブロ（約10⁸¹倍）のすぐ脇を抜け、約10³⁸⁴倍で埋め込みジュリア集合を通り、約10⁶⁸⁷倍で周期82305のミニブロに着きます。ジュリア集合はちょうど2つのミニブロの中間の深さに現れます。標準の速さだと約30分、速さを最大にすると約8分で着きます。',
+      re: '-0.77568376800905379746948350393474104572822097584840654103122299834500530933415622979909209029791471786959367815875386849926878401223696534967282093781059308995586201894018239955244696703386803991647329027825600908979102976964355895724549400457503479558604192488594546412386977617868264104532179052454263417697127282678485989407475963312455451333527462048418497425946378699945765187775610661133201267682226307625631985492077798892446971751337548070216966269436411892510458443399845394859712731064650463225999427312464639342684358382035676170101957702875116029644225951604161711590635359536804751242034178041018081982093100369345302951393573877390369619667661365330087748921669364472185495721614127023116702855034914659434381675',
+      im: '0.13646736829469012473327440961784876519776493069927375703825854457156990580946971966157286026083103749868895392069015852860705646873054099571771263038613505671325358170579227525961490677739094168667278155149596570120664494212854494955680211394008207601756475907623542089819727843271629654641764238989561122359162997326093442365109730044823969492573053577460186008540422089839019477460526742429342333705450061401881922301693508935339599764826443816284149681774219982035262048750128461915569249252897189650125885159944452896060985365317957262764402913231572710101482529902236680130182885769866380704487458930544631655910508087673131181787471547285633244121832771467159488554406353089088365626629678940087764875130280840213232875', endL: 686.65,
+      // iterations needed along the way (measured): the escape times jump near each minibrot
+      iterTable: [[60, 0], [81, 70000], [200, 100000], [300, 100000], [384, 200000], [500, 200000], [600, 300000], [640, 400000], [670, 600000], [680, 1000000], [686, 4000000]] },
   ];
 
   /* ================= State ================= */
@@ -853,18 +1153,26 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   let autozoom = false, mode = 'tour', target = null, limitHit = false;
   let lastRetargetScale = 0, retargetStep = 0.5, lastStep = 1;
   let dblOnly = false;
+  let critRef = null;
   let mainRef = null, refHint = null, fixRound = 0, glitchCount = 0, lastRef = null;
   let anim = null, doneScale = 0;
+  let lastDone = null;   // the last finished full-quality picture: reused after a pan or a new iteration limit
   let effSpeed = 0, renderEma = 0;
   let useWasm = typeof WebAssembly === 'object', wasmUsed = false;
   let quality = 'std', useInterior = false, useSimd = true, simdUsed = false;
+  // power saving: on by default on touch devices (phones get hot running every core flat out)
+  let powerSave = false;
+  try {
+    const ps = localStorage.getItem('mb.power');
+    powerSave = ps ? ps === '1' : window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(max-width: 640px)').matches;
+  } catch (_) { powerSave = false; }
   try {
     const q = localStorage.getItem('mb.quality');
     if (q === 'exact' || q === 'std' || q === 'lite') quality = q;
     else if (window.matchMedia('(max-width: 640px)').matches || (navigator.hardwareConcurrency || 4) <= 4) quality = 'lite';
   } catch (_) {}
   let useBla = true, statIters = 0, statSkip = 0, lastSkipFrac = -1, lastPertMs = 0;
-  let dive = null, diveIdx = -1, iterFloor = 0, iterPow = 0, returning = false;
+  let dive = null, diveIdx = -1, iterFloor = 0, iterPow = 0, iterTable = null, returning = false;
   // Julia mode: c is fixed (taken from the Mandelbrot view centre) and the view is the z-plane.
   // Rendered in plain double precision, so it stops at the double limit (~10^13).
   let julia = null;            // { cr, ci, reStr, imStr } while in Julia mode
@@ -873,32 +1181,123 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   const MIN_SCALE = 1e-290;
 
   const refScale = () => 3 / Math.min(W, H);
-  const zoomOf = () => refScale() / view.scale;
-  function maxIterFor(zoom) {
-    const L = Math.max(0, Math.log10(zoom));
+  // Extended range: every small length (view.scale, view.cx/cy, offsets, targets) is stored in
+  // units of 2^G. G stays 0 down to ~1e-270 and becomes very negative beyond, so the numbers
+  // stay inside the double range. Zoom is handled as its base-10 logarithm.
+  let G = 0;
+  const LOG10_2 = Math.log10(2);
+  const pow2 = (e) => Math.pow(2, Math.trunc(e / 2)) * Math.pow(2, e - Math.trunc(e / 2));
+  const zoomL = () => Math.log10(refScale() / view.scale) - G * LOG10_2;
+  const zoomOf = () => Math.pow(10, zoomL());          // Infinity beyond 1e308: use zoomL() there
+  const MAX_L = 700;                                    // deepest zoom offered: 10^700
+  function fmtL(L, digits) {
+    const e = Math.floor(L), m = Math.pow(10, L - e);
+    return `${m.toFixed(digits)}e+${e}`;
+  }
+  function parseL(str) {
+    const m = /^×?\s*([0-9]*\.?[0-9]+)(?:e\+?(-?\d+))?$/i.exec((str || '').trim());
+    if (!m) return NaN;
+    return Math.log10(parseFloat(m[1])) + (m[2] ? parseInt(m[2], 10) : 0);
+  }
+  // keep view.scale near 1 when deep (and G = 0 when shallow); everything stored is rescaled with it
+  function renormScale() {
+    if (exp && exp.active) return;
+    const e = Math.floor(Math.log2(view.scale));
+    let d = 0;
+    if (G === 0) { if (e < -900) d = e; }
+    else if (G + e > -850) d = -G;
+    else if (e < -200 || e > 200) d = e;
+    if (!d) return;
+    const f = pow2(-d);
+    view.cx *= f; view.cy *= f; view.scale *= f;
+    for (const o of [baseView, target, refHint]) if (o) { o.cx *= f; o.cy *= f; if (o.scale !== undefined) o.scale *= f; }
+    doneScale *= f; lastRetargetScale *= f;
+    if (lastDone) lastDone.scale *= f;
+    G += d;
+  }
+  function setScaleL(L) {
+    const l2 = Math.log2(refScale()) - L / LOG10_2;      // log2 of the absolute scale
+    if (l2 < -900) { G = Math.floor(l2); view.scale = Math.pow(2, l2 - G); }
+    else { G = 0; view.scale = Math.pow(2, l2); }
+  }
+  // Iteration limit. The rule of thumb grows with depth; when automatic adjustment is on, the
+  // limit measured on the last picture (autoIter) replaces it. Floors from the destination always apply.
+  let useAutoIter = true, autoIter = 0, autoReruns = 0, autoRerunPending = false;
+  // L = log10(zoom)
+  function iterRule(L0) {
+    const L = Math.max(0, L0);
     // some destinations need far more iterations than the generic rule (e.g. near the Feigenbaum
     // point escape takes ~ zoom^0.46 iterations); iterPow scales the limit with that growth
-    const powRule = iterPow ? 20 * Math.pow(Math.max(1, zoom), iterPow) : 0;
-    return Math.round(iterMult * Math.max(120 + 60 * Math.pow(L, 1.6), iterFloor, powRule));
+    const powRule = iterPow ? 20 * Math.pow(10, L * iterPow) : 0;
+    // the rule of thumb levels off near 10^105 (about 100,000); deeper views that need more get it
+    // from the automatic adjustment, which raises the limit when structure is being cut off
+    // a destination can also give a table of (depth, iterations), interpolated geometrically
+    let tab = 0;
+    if (iterTable) {
+      const t = iterTable;
+      if (L >= t[t.length - 1][0]) tab = t[t.length - 1][1];
+      else for (let i = 1; i < t.length; i++) if (L < t[i][0]) {
+        const [l0, a] = t[i - 1], [l1, b] = t[i], u = (L - l0) / (l1 - l0);
+        tab = a > 0 ? a * Math.pow(b / a, u) : b * u;
+        break;
+      }
+    }
+    return { formula: 120 + 60 * Math.pow(Math.min(L, 105), 1.6), floor: Math.max(iterFloor, powRule, tab) };
+  }
+  function maxIterFor(L) {
+    const r = iterRule(L);
+    // while zooming the view changes every frame, so the depth rule is used as is
+    const base = useAutoIter && autoIter && !autozoom ? autoIter : r.formula;
+    return Math.round(iterMult * Math.max(base, r.floor));
+  }
+  // for exponential-map rows, which run ahead of the view: the depth rule
+  function expIterFor(zoom) {
+    const r = iterRule(Math.log10(zoom));
+    return Math.min(2e6, Math.round(iterMult * Math.max(r.formula, r.floor)));
+  }
+  // After a still picture: if more than 1% of the screen escaped only in the top half of the
+  // limit, visible structure is being cut off, so double it; if the limit is far above what was
+  // used, lower it (with hysteresis). Near the boundary escape times have a long tail, so the
+  // result is kept between 1/4 and 8 times the depth rule to stop it running away.
+  // Returns true when the limit went up, so the caller can redraw.
+  function adaptIter() {
+    if (!useAutoIter || renderParams.quick) return false;
+    const cur = renderParams.maxIter;
+    let all = 0, esc = 0, near = 0, maxEsc = 0;
+    for (let i = 0; i < vals.length; i += 7) {
+      const v = vals[i];
+      all++;
+      if (v >= 0) { esc++; if (v > maxEsc) maxEsc = v; if (v > 0.5 * cur) near++; }
+    }
+    if (esc < 50) return false;
+    let next = cur;
+    if (near > all * 0.01) next = cur * 2;
+    else if (maxEsc * 1.3 + 200 < cur * 0.6) next = Math.max(maxEsc * 1.3 + 200, cur / 1.5, 200);
+    const rule = iterRule(zoomL()).formula;
+    autoIter = Math.min(rule * 8, Math.max(rule / 4, next / iterMult));
+    return iterMult * autoIter > cur * 1.05;
   }
   function doubleLimitScale() {
     return 2.2e-16 * Math.max(Math.abs(anchorD.x + view.cx), Math.abs(anchorD.y + view.cy), 1e-3) * 6;
   }
-  function stopScale() { return dblOnly || julia ? doubleLimitScale() : MIN_SCALE; }
+  // the end of the road: double resolution when computing in plain double, else 10^MAX_L
+  function atLimit() { return dblOnly ? view.scale * pow2(G) <= doubleLimitScale() : zoomL() >= MAX_L; }
+  function limitL() { return dblOnly ? Math.log10(refScale() / doubleLimitScale()) : MAX_L; }
 
   function setAnchorD() { anchorD.x = fixedToDbl(anchor.x, P); anchorD.y = fixedToDbl(anchor.y, P); }
   function ensurePrecision() {
-    const need = Math.ceil(-Math.log2(view.scale)) + 64;
+    const need = Math.ceil(-(Math.log2(view.scale) + G)) + 64;
     if (need > P) {
       const add = need + 64 - P;
       anchor.x <<= BigInt(add); anchor.y <<= BigInt(add); P += add;
     }
   }
   function rebaseAnchor() {
+    renormScale();
     ensurePrecision();
     const sx = view.cx, sy = view.cy;
     if (sx === 0 && sy === 0) return;
-    anchor.x += dblToFixed(sx, P); anchor.y += dblToFixed(sy, P);
+    anchor.x += dblToFixed(sx, P + G); anchor.y += dblToFixed(sy, P + G);
     view.cx = 0; view.cy = 0;
     for (const o of [baseView, target, refHint]) if (o) { o.cx -= sx; o.cy -= sy; }
     setAnchorD();
@@ -907,44 +1306,46 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const d = P - r.P;
     const rx = d >= 0 ? r.x << BigInt(d) : r.x >> BigInt(-d);
     const ry = d >= 0 ? r.y << BigInt(d) : r.y >> BigInt(-d);
-    return { x: fixedToDbl(rx - anchor.x, P), y: fixedToDbl(ry - anchor.y, P) };
+    return { x: fixedToDbl(rx - anchor.x, P + G), y: fixedToDbl(ry - anchor.y, P + G) };
   }
   function diveOffset() {
     const d = P - dive.P;
     const dx = d >= 0 ? dive.x << BigInt(d) : dive.x >> BigInt(-d);
     const dy = d >= 0 ? dive.y << BigInt(d) : dive.y >> BigInt(-d);
-    return { cx: fixedToDbl(dx - anchor.x, P), cy: fixedToDbl(dy - anchor.y, P) };
+    return { cx: fixedToDbl(dx - anchor.x, P + G), cy: fixedToDbl(dy - anchor.y, P + G) };
   }
   function goTo(x, y, zoom, Pin) {
-    view.scale = refScale() / zoom;
+    setScaleL(zoom);                       // zoom is log10 of the zoom factor
     P = Pin; anchor.x = x; anchor.y = y;
     ensurePrecision();
     view.cx = view.cy = 0;
-    target = null; refHint = null; mainRef = null; limitHit = false;
-    baseView = null; doneScale = 0; iterFloor = 0; iterPow = 0; renderEma = 0;
+    target = null; refHint = null; mainRef = null; critRef = null; limitHit = false;
+    baseView = null; doneScale = 0; iterFloor = 0; iterPow = 0; iterTable = null; renderEma = 0;
+    autoIter = 0; lastDone = null;
+    stopExp(false);
     setAnchorD();
     requestRender(0);
   }
-  function goToStrings(re, im, zoom) {
-    if (!(zoom > 0) || !isFinite(zoom)) return false;
+  function goToStrings(re, im, L) {
+    if (!isFinite(L)) return false;
     const digits = Math.max(re.length, im.length);
-    const Pin = Math.max(128, Math.ceil(digits * 3.33) + 64, Math.ceil(Math.log2(zoom)) + 140);
+    const Pin = Math.max(128, Math.ceil(digits * 3.33) + 64, Math.ceil(L / LOG10_2) + 140);
     const x = decToFixed(re, Pin), y = decToFixed(im, Pin);
     if (x === null || y === null) return false;
-    goTo(x, y, zoom, Pin);
+    goTo(x, y, L, Pin);
     return true;
   }
 
   function enterJulia() {
     if (julia) return;
     setAuto(false); endDive();
-    savedMandel = { x: anchor.x + dblToFixed(view.cx, P), y: anchor.y + dblToFixed(view.cy, P), P, zoom: zoomOf(), mode };
-    // c is used in double precision; write it with all 17 significant digits
-    const cr = anchorD.x + view.cx, ci = anchorD.y + view.cy;
-    const fmt = (v) => (v >= 0 ? '+' : '') + v.toPrecision(17).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-    julia = { cr, ci, reStr: fmt(cr), imStr: fmt(ci) };
+    savedMandel = { x: anchor.x + dblToFixed(view.cx, P + G), y: anchor.y + dblToFixed(view.cy, P + G), P, zoom: zoomL(), mode };
+    // c keeps the full precision of the Mandelbrot centre (big integer) for the perturbation
+    // references; the double value serves the shallow plain-double rendering
+    const c = currentCoords();
+    julia = { cr: fixedToDbl(savedMandel.x, P), ci: fixedToDbl(savedMandel.y, P), reStr: c.re, imStr: c.im, bx: savedMandel.x, by: savedMandel.y, bP: P };
     target = null;
-    goToStrings('0', '0', 0.9);
+    goToStrings('0', '0', Math.log10(0.9));
     syncSetKind();
   }
   function leaveJulia(restore) {
@@ -972,7 +1373,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 
   /* ================= Sizing ================= */
   function resize(force) {
-    const z = W ? zoomOf() : 1;
+    const oldRef = W ? refScale() : 0;
     DPR = Math.min(window.devicePixelRatio || 1, 2) * (quality === 'lite' ? 0.5 : 1);
     const r = canvas.getBoundingClientRect();
     const nW = Math.max(1, Math.round(r.width * DPR)), nH = Math.max(1, Math.round(r.height * DPR));
@@ -981,8 +1382,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     canvas.width = W; canvas.height = H;
     base.width = spare.width = W; base.height = spare.height = H;
     vals = new Float32Array(W * H);
-    view.scale = refScale() / z;
-    baseView = null;
+    if (oldRef) view.scale *= refScale() / oldRef; else view.scale = refScale();
+    baseView = null; lastDone = null;
+    if (exp && exp.active) stopExp(false);
     requestRender(0);
   }
 
@@ -997,17 +1399,35 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     c.imageSmoothingEnabled = k < 1;
     c.drawImage(base, dx, dy, W * k, H * k);
   }
+  function paramKey() { return `${julia ? julia.cr + ',' + julia.ci : 'm'}|${dblOnly}|${useInterior}|${quality}`; }
   function startRender() {
+    // Reuse the last finished picture when the view only moved (snapped to whole pixels) or only
+    // the iteration limit changed: shift the old values and compute just the pixels that are new.
+    let reuse = null;
+    if (lastDone && baseView && !autozoom && !anim && view.scale === lastDone.scale && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey()) {
+      const dx = Math.round((view.cx - baseView.cx) / view.scale), dy = Math.round(-(view.cy - baseView.cy) / view.scale);
+      if (Math.abs(dx) < W && Math.abs(dy) < H) {
+        view.cx = baseView.cx + dx * view.scale;
+        view.cy = baseView.cy - dy * view.scale;
+        reuse = { dx, dy, maxIter: lastDone.maxIter };
+      }
+    }
+    lastDone = null;
+    if (!autoRerunPending) autoReruns = 0;
+    autoRerunPending = false;
     rebaseAnchor();
     drawBase(sctx);
     [base, spare] = [spare, base];
     [bctx, sctx] = [sctx, bctx];
     baseView = { cx: 0, cy: 0, scale: view.scale };
+    baseVersion++;
     gen++;
-    const zoom = zoomOf();
-    // perturbation + BLA also pays off at shallow zoom when the iteration limit is huge
-    const pert = !julia && !dblOnly && (zoom >= DEEP_ZOOM || (zoom >= 1e3 && maxIterFor(zoom) > 20000));
-    renderParams = { cx: 0, cy: 0, absX: anchorD.x, absY: anchorD.y, scale: view.scale, maxIter: maxIterFor(zoom), pert, refId: 0, ox: 0, oy: 0, wasm: useWasm, simd: useSimd, interior: useInterior,
+    const Lz = zoomL();
+    // plain double while it has the resolution: its cardioid test and periodicity check settle
+    // interior pixels at once, which perturbation cannot (measured near the Feigenbaum point at
+    // 6e7: 5 s in double against 41 s with perturbation + BLA)
+    const pert = !dblOnly && Lz >= Math.log10(DEEP_ZOOM);
+    renderParams = { cx: 0, cy: 0, absX: anchorD.x, absY: anchorD.y, scale: view.scale, maxIter: maxIterFor(Lz), pert, G, critId: 0, refId: 0, ox: 0, oy: 0, wasm: useWasm, simd: useSimd, interior: useInterior,
       julia: !!julia, jcr: julia ? julia.cr : 0, jci: julia ? julia.ci : 0 };
     const quick = autozoom || anim;
     // a pass = sample grid + interpolation tolerance (in palette cycles; Infinity = interpolate all)
@@ -1022,33 +1442,82 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     passes = quick ? [{ grid: quality === 'lite' ? qg + 1 : qg, tol: Infinity }]
       : [{ grid: 4, tol: Infinity }, finalTol ? { grid: 4, tol: finalTol } : { grid: 1, tol: 0 }];
     if (!quick && quality === 'lite' && pert) passes.push({ grid: 4, tol: 1 });
+    if (skipPreview && !quick && passes.length > 1) passes.shift();
+    skipPreview = false;
     renderParams.dens = density;
     passIdx = 0;
     renderBusy = true;
     renderStart = performance.now();
     doneStrips = 0; totalStrips = 0;
     for (const ps of passes) totalStrips += Math.ceil(H / stripRows(ps.grid));
+    renderParams.quick = !!quick;
+    if (reuse) {
+      // new pixel (x, y) is old pixel (x + dx, y + dy); -3 marks pixels still to compute
+      const nv = new Float32Array(W * H).fill(-3), { dx, dy } = reuse;
+      const x0 = Math.max(0, -dx), x1 = Math.min(W, W - dx);
+      for (let y = 0; y < H; y++) {
+        const sy = y + dy;
+        if (sy < 0 || sy >= H || x1 <= x0) continue;
+        nv.set(vals.subarray(sy * W + x0 + dx, sy * W + x1 + dx), y * W + x0);
+      }
+      const nm = renderParams.maxIter, om = reuse.maxIter;
+      let lowered = false;
+      if (nm < om) { for (let i = 0; i < nv.length; i++) if (nv[i] >= nm) { nv[i] = -1; lowered = true; } }
+      else if (nm > om) { for (let i = 0; i < nv.length; i++) if (nv[i] === -1) nv[i] = -3; }
+      vals = nv;
+      if (lowered) colorRows(0, H);
+      passes = [{ grid: 1, tol: 0, reuse: true }];
+      totalStrips = Math.ceil(H / 16);
+    }
     fixRound = 0; glitchCount = 0;
     statIters = 0; statSkip = 0;
     queue = []; outstanding = 0;
     if (!pert) { phase = 'pass'; enqueuePass(); return; }
 
-    const need = Math.ceil(-Math.log2(view.scale)) + 40;
+    const need = Math.ceil(-(Math.log2(view.scale) + G)) + 40;
+    if (julia) {
+      // Julia: the critical orbit (z0 = 0, i.e. the Mandelbrot orbit of c) for rebasing, then the reference
+      const cr = critRef;
+      if (!(cr && cr.P >= need && (cr.escaped || cr.len - 1 >= renderParams.maxIter))) {
+        phase = 'ref';
+        const myGen = gen, sh = P - julia.bP;
+        const bx = sh >= 0 ? julia.bx << BigInt(sh) : julia.bx >> BigInt(-sh), by = sh >= 0 ? julia.by << BigInt(sh) : julia.by >> BigInt(-sh);
+        requestRefAt(bx, by, P, Math.ceil(renderParams.maxIter * 1.5), 'crit', (nr) => {
+          critRef = nr;
+          if (myGen === gen) { renderParams.critId = nr.id; chooseMainRef(need); }
+        });
+        return;
+      }
+      renderParams.critId = cr.id;
+    }
+    chooseMainRef(need);
+  }
+  function chooseMainRef(need) {
     const r = mainRef;
     if (r && r.P >= need) {
       const o = refOffset(r);
       const dist = Math.max(Math.abs(o.x) / (W * view.scale), Math.abs(o.y) / (H * view.scale));
-      const ok = r.escaped ? dist < 1 : (r.len - 1 >= renderParams.maxIter && dist < 50);
+      // a periodic reference stands for an endless orbit, but only the general kernel
+      // (used beyond the double exponent) wraps around
+      const ok = r.escaped ? dist < 1 : ((r.periodic ? G < 0 && !julia : r.len - 1 >= renderParams.maxIter) && dist < 50);
       if (ok) { useRef(r, o); return; }
     }
     phase = 'ref';
-    if (dive) { const o = diveOffset(); if (Math.abs(o.cx) < W * view.scale && Math.abs(o.cy) < H * view.scale) refHint = o; }
+    let atDive = false;
+    if (dive) { const o = diveOffset(); if (Math.abs(o.cx) < W * view.scale && Math.abs(o.cy) < H * view.scale) { refHint = o; atDive = true; } }
     const h = refHint && Math.abs(refHint.cx) < W * view.scale && Math.abs(refHint.cy) < H * view.scale ? refHint : { cx: 0, cy: 0 };
-    const myGen = gen;
-    requestRef(h.cx, h.cy, Math.ceil(renderParams.maxIter * 1.5), 'main', (nr) => {
+    const myGen = gen, cb = (nr) => {
       mainRef = nr;
       if (myGen === gen) useRef(nr, refOffset(nr));
-    });
+    };
+    const maxRef = Math.ceil(renderParams.maxIter * 1.5);
+    if (atDive && h === refHint) {
+      // exactly at the dive's destination (not anchor + a double offset): at a minibrot's centre
+      // the orbit then returns to 0 and one period serves as the whole reference
+      const sh = P - dive.P;
+      const x = sh >= 0 ? dive.x << BigInt(sh) : dive.x >> BigInt(-sh), y = sh >= 0 ? dive.y << BigInt(sh) : dive.y >> BigInt(-sh);
+      requestRefAt(x, y, P, maxRef, 'main', cb, undefined, wrapLog());
+    } else requestRef(h.cx, h.cy, maxRef, 'main', cb, wrapLog());
   }
   function useRef(r, o) {
     renderParams.refId = r.id;
@@ -1063,6 +1532,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function stripRows(g) { return g >= 4 ? 32 : g === 3 ? 24 : 16; }
   function enqueuePass() {
     const ps = passes[passIdx];
+    if (ps.reuse) {
+      const jobs = [];
+      for (let y0 = 0; y0 < H; y0 += 16) {
+        const y1 = Math.min(H, y0 + 16), seg = vals.subarray(y0 * W, y1 * W);
+        if (seg.includes(-3)) jobs.push({ ...renderParams, gen, W, H, y0, y1, grid: 1, tol: 0, old: seg.slice(), need: -3 });
+      }
+      jobs.sort((a, b) => Math.abs(a.y0 - H / 2) - Math.abs(b.y0 - H / 2));
+      queue = jobs; outstanding = jobs.length; totalStrips = Math.max(1, jobs.length);
+      if (!jobs.length) { afterPasses(); return; }
+      pump();
+      return;
+    }
     const rows = stripRows(ps.grid);
     const strips = [];
     for (let y = 0; y < H; y += rows) strips.push([y, Math.min(H, y + rows)]);
@@ -1071,14 +1552,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     outstanding = queue.length;
     pump();
   }
+  // power-saving mode uses at most 3 worker threads
+  const activeWorkers = () => powerSave ? workers.slice(0, 3) : workers;
   function pump() {
-    for (const w of workers) {
+    for (const w of activeWorkers()) {
       if (!queue.length) break;
       if (!w.busy) { w.busy = true; w.postMessage(queue.shift()); }
     }
+    if (!queue.length) pumpExp();
   }
   function onResult(w, d) {
     w.busy = false;
+    if (d.type === 'exp') { onExpResult(d); pump(); return; }
     if (d.gen === gen) {
       statIters += d.iters || 0; statSkip += d.skipped || 0;
       wasmUsed = !!d.wasm; simdUsed = !!d.simd;
@@ -1155,6 +1640,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       px[p + 3] = 255;
     }
     bctx.putImageData(im, 0, y0);
+    baseVersion++;
   }
   function finishRender() {
     phase = 'idle';
@@ -1166,6 +1652,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (autozoom && passes.length === 1) renderEma = renderEma ? renderEma * 0.6 + lastRenderMs * 0.4 : lastRenderMs;
     computeRefHint();
     if (autozoom && !dive) retarget();
+    if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
+    if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; autoRerunPending = true; requestRender(0); }
   }
   // Best next reference: the deepest pixel near the centre (an interior pixel if any,
   // since its orbit never escapes).
@@ -1181,6 +1669,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (bx >= 0) refHint = { cx: baseView.cx + (bx + 0.5 - W / 2) * baseView.scale, cy: baseView.cy - (by + 0.5 - H / 2) * baseView.scale };
   }
   function recolor() {
+    if (exp && exp.active) { expRecolor(); return; }
     if (renderBusy || !baseView) { requestRender(0); return; }
     if (baseView.cx === view.cx && baseView.cy === view.cy && baseView.scale === view.scale) colorRows(0, H);
     else requestRender(0);
@@ -1195,23 +1684,296 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   let refWorker = null, refPending = null, refSeq = 0, refProgress = 0;
   function newRefWorker() { refWorker = new Worker(refURL); refWorker.onmessage = onRefMessage; }
   newRefWorker();
-  function requestRef(offX, offY, maxIter, slot, cb) {
+  // reference at an offset from the anchor: a Mandelbrot orbit, or a Julia orbit (z0 there, fixed c)
+  // a reference may be cut to one period when that moves it by less than 2^-40 pixel; only the
+  // general kernel (beyond the double exponent, Mandelbrot) can wrap around
+  function wrapLog() { return G < 0 && !julia ? Math.log2(view.scale) + G - 40 : undefined; }
+  function requestRef(offX, offY, maxIter, slot, cb, wrap) {
+    let jc;
+    if (julia) {
+      const sh = P - julia.bP;
+      jc = { cx: sh >= 0 ? julia.bx << BigInt(sh) : julia.bx >> BigInt(-sh), cy: sh >= 0 ? julia.by << BigInt(sh) : julia.by >> BigInt(-sh) };
+    }
+    requestRefAt(anchor.x + dblToFixed(offX, P + G), anchor.y + dblToFixed(offY, P + G), P, maxIter, slot, cb, jc, wrap);
+  }
+  function requestRefAt(x, y, Pbits, maxIter, slot, cb, jc, wrap) {
     if (refPending) { refWorker.terminate(); newRefWorker(); }
     const id = ++refSeq;
-    const x = anchor.x + dblToFixed(offX, P), y = anchor.y + dblToFixed(offY, P);
-    refPending = { id, slot, cb, x, y, P, maxIter, t0: performance.now() };
+    refPending = { id, slot, cb, x, y, P: Pbits, maxIter, t0: performance.now() };
     refProgress = 0;
-    refWorker.postMessage({ id, x: x.toString(), y: y.toString(), P, maxIter });
+    const msg = { id, x: x.toString(), y: y.toString(), P: Pbits, maxIter };
+    if (jc) { msg.cx = jc.cx.toString(); msg.cy = jc.cy.toString(); }
+    if (wrap !== undefined) msg.wrap = wrap;
+    refWorker.postMessage(msg);
   }
   function onRefMessage(e) {
     const d = e.data;
     if (!refPending || d.id !== refPending.id) return;
     if (d.progress !== undefined) { refProgress = d.progress; return; }
     const p = refPending; refPending = null;
-    const r = { id: p.id, x: p.x, y: p.y, P: p.P, maxIter: p.maxIter, len: d.len, escaped: d.escaped, ms: performance.now() - p.t0 };
-    for (const w of workers) w.postMessage({ type: 'orbit', slot: p.slot, id: p.id, Z: d.Z, len: d.len });
+    const r = { id: p.id, x: p.x, y: p.y, P: p.P, maxIter: p.maxIter, len: d.len, escaped: d.escaped, periodic: !!d.periodic, tinyN: d.tinyN, tinyV: d.tinyV, ms: performance.now() - p.t0 };
+    if (p.slot === 'exp') r.Z = d.Z;   // kept so a pause can hand the same orbit to the normal renderer
+    for (const w of workers) w.postMessage({ type: 'orbit', slot: p.slot, id: p.id, Z: d.Z, len: d.len, periodic: !!d.periodic, tinyN: d.tinyN, tinyV: d.tinyV });
     if (p.slot === 'fix') lastRef = lastRef || r;
     p.cb(r);
+  }
+
+  /* ================= Exponential map (dives) =================
+     For a dive the centre C is fixed, so instead of re-rendering the screen as it zooms, a
+     polar strip is computed once: row j is the circle of radius r_j = R0 e^{-(j + 1/2) delta}
+     around C and column k is the angle 2 pi (k + 1/2) / N, with delta = 2 pi / N so samples are
+     square. Every view centred on C at any zoom is a resampling of this strip (screen radius ->
+     row, angle -> column), done on the GPU each frame. Rows are computed ahead of the camera into
+     a ring buffer (2N rows); the zoom speed follows how fast rows arrive, so it never stalls. */
+  let exp = null, expSeq = 0, expGL = null, expGLFailed = false, useExpMap = true, skipPreview = false;
+  const cornerR = (s) => 0.5 * Math.hypot(W, H) * s * 1.02;
+  const expRowFor = (r) => (exp.lnR0 - Math.log(r)) / exp.delta;
+  function expEnsureGL() {
+    if (expGL) return expGL;
+    if (expGLFailed) return null;
+    try {
+      const c = document.createElement('canvas');
+      c.id = 'expgl';
+      c.hidden = true;
+      c.setAttribute('aria-hidden', 'true');
+      c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
+      canvas.insertAdjacentElement('afterend', c);
+      const gl = c.getContext('webgl', { preserveDrawingBuffer: true, antialias: false, alpha: false });
+      if (!gl) throw new Error('no webgl');
+      const vs = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }';
+      const fs = `precision highp float;
+        uniform sampler2D uMap; uniform vec2 uRes; uniform float uA, uInvDelta, uHT;
+        void main() {
+          vec2 p = gl_FragCoord.xy - 0.5 * uRes;          // pixels from the centre, y up = +Im
+          float rp = max(length(p), 0.35);
+          float t = atan(p.y, p.x) / 6.28318530718;        // column (REPEAT wraps the angle)
+          float row = uA - log(rp) * uInvDelta;            // row = (ln R0 - ln(rp * scale)) / delta
+          gl_FragColor = texture2D(uMap, vec2(t, row / uHT));   // REPEAT also wraps the ring buffer
+        }`;
+      const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+      gl.useProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'p');
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      const U = {};
+      for (const n of ['uMap', 'uRes', 'uA', 'uInvDelta', 'uHT']) U[n] = gl.getUniformLocation(prog, n);
+      gl.uniform1i(U.uMap, 0);
+      expGL = { gl, canvas: c, U, texN: 0, texH: 0 };
+      return expGL;
+    } catch (err) {
+      expGLFailed = true;
+      return null;
+    }
+  }
+  function startExp() {
+    const g = expEnsureGL();
+    if (!g) return false;
+    const N = quality === 'lite' ? 512 : 2048, HT = 2 * N;
+    const prev = exp && exp.N === N ? exp : null;
+    exp = {
+      N, HT, delta: 2 * Math.PI / N, lnR0: Math.log(cornerR(view.scale)),
+      store: prev ? prev.store : new Float32Array(HT * N),
+      rgba: prev ? prev.rgba : new Uint8Array(HT * N * 4),
+      got: prev ? prev.got : new Int32Array(HT),
+      active: true, ready: false, gen: ++expSeq, sched: 0, done: 0, ref: null, refBusy: false, refDeepRow: 0,
+      cD: { x: fixedToDbl(dive.x, dive.P), y: fixedToDbl(dive.y, dive.P) },
+      rate: 0, t0: performance.now(), rowsSince: 0,
+    };
+    exp.got.fill(-1);
+    const gl = g.gl;
+    if (g.texN !== N || g.texH !== HT) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, HT, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      g.texN = N; g.texH = HT;
+    }
+    // the normal renderer rests while the map is in use
+    gen++; queue = []; outstanding = 0; renderBusy = false; phase = 'idle'; dirty = false; clearTimeout(renderTimer);
+    exp.refBusy = true;
+    expRequestRef(0);
+    return true;
+  }
+  function stopExp(handoff) {
+    if (!exp || !exp.active) return;
+    const wasReady = exp.ready;
+    exp.active = false; exp.ready = false; exp.gen = ++expSeq;
+    if (handoff && wasReady && expGL) {
+      // hand the current map image to the normal renderer as its starting picture
+      drawExp();
+      bctx.drawImage(expGL.canvas, 0, 0, W, H);
+      baseView = { cx: view.cx, cy: view.cy, scale: view.scale };
+      lastDone = null; doneScale = view.scale; baseVersion++;
+      skipPreview = true;     // the map image is already better than a coarse preview pass
+    }
+    // the map's reference orbit is at the dive centre: reuse it instead of recomputing (can be
+    // hundreds of thousands of iterations in big-integer arithmetic)
+    if (handoff && exp.ref && exp.ref.Z) {
+      const r = exp.ref;
+      mainRef = { id: r.id, x: r.x, y: r.y, P: r.P, maxIter: r.maxIter, len: r.len, escaped: r.escaped, ms: r.ms };
+      for (const w of workers) w.postMessage({ type: 'orbit', slot: 'main', id: r.id, Z: r.Z, len: r.len, tinyN: r.tinyN, tinyV: r.tinyV });
+    }
+    if (expGL) expGL.canvas.hidden = true;
+    requestRender(0);
+  }
+  // Iteration limit for the ring of radius r. The ring stays on screen over a range of zooms; it is
+  // judged at the zoom where it sits a quarter of the short side from the centre (mid screen), and
+  // never deeper than the dive's end (the normal renderer would not go further either).
+  function rowIter(r) {
+    const zMid = refScale() * 0.25 * Math.min(W, H) / r;
+    return expIterFor(Math.min(zMid, dive && isFinite(dive.endL) ? Math.pow(10, Math.min(dive.endL, 300)) : Infinity));
+  }
+  // smallest ring radius the dive can still need (its centre pixel at the end zoom)
+  function expMinR() { return dive && isFinite(dive.endL) ? 0.25 * refScale() * Math.pow(10, -Math.min(dive.endL, 300)) : 0; }
+  // reference orbit at C, precise enough for the rows a little beyond the read-ahead from `row`
+  function expRequestRef(row) {
+    const ahead = Math.min(exp.HT, Math.ceil(8 * Math.LN2 / exp.delta) + 64);   // about x256 deeper
+    const rDeep = Math.max(Math.exp(exp.lnR0 - (row + ahead) * exp.delta), expMinR());
+    const bits = Math.ceil(-Math.log2(rDeep)) + 128;
+    const maxIter = Math.ceil(rowIter(rDeep) * 1.25);
+    const sh = bits - dive.P;
+    const x = sh >= 0 ? dive.x << BigInt(sh) : dive.x >> BigInt(-sh);
+    const y = sh >= 0 ? dive.y << BigInt(sh) : dive.y >> BigInt(-sh);
+    const myGen = exp.gen;
+    requestRefAt(x, y, bits, maxIter, 'exp', (r) => {
+      if (!exp || exp.gen !== myGen) return;
+      exp.ref = r; exp.refDeepRow = rDeep <= expMinR() ? Infinity : row + ahead; exp.refBusy = false;
+      lastRef = r;
+      pumpExp();
+    });
+  }
+  function pumpExp() {
+    if (!exp || !exp.active || !exp.ref || queue.length) return;
+    // never overwrite ring rows that are still on screen, and read ahead only so far
+    // (x16 deeper, x4 in power-saving mode) so a pause does not leave work wasted
+    const aheadRows = Math.ceil((powerSave ? 2 : 4) * Math.LN2 / exp.delta);
+    const limit = Math.min(Math.floor(expRowFor(cornerR(view.scale))) + exp.HT - 64, Math.ceil(expRowFor(0.5 * view.scale)) + aheadRows);
+    const rows = 8;
+    for (const w of activeWorkers()) {
+      if (w.busy) continue;
+      if (exp.sched + rows > limit) break;
+      if (exp.sched + rows > exp.refDeepRow) {
+        if (!exp.refBusy) { exp.refBusy = true; expRequestRef(exp.sched); }
+        break;
+      }
+      const row0 = exp.sched;
+      const rFirst = Math.exp(exp.lnR0 - row0 * exp.delta), rLast = Math.exp(exp.lnR0 - (row0 + rows) * exp.delta);
+      // shallow rows (sample spacing far above double resolution) go straight in double, where the
+      // cardioid test and periodicity check settle interior points at once
+      const dbl = rLast * exp.delta > 1e-12;
+      const maxIter = dbl ? rowIter(rLast) : Math.min(rowIter(rLast), exp.ref.escaped ? Infinity : exp.ref.len - 1);
+      w.busy = true;
+      w.postMessage({ type: 'exp', gen: exp.gen, refId: exp.ref.id, row0, rows, N: exp.N, lnR0: exp.lnR0, delta: exp.delta,
+        maxIter, bla: useBla, cmax: rFirst * 1.01, wasm: useWasm, simd: useSimd, interior: useInterior, dbl, cx: exp.cD.x, cy: exp.cD.y });
+      exp.sched += rows;
+    }
+  }
+  function colorizeRing(ring) {
+    const N = exp.N, st = exp.store, out = exp.rgba;
+    for (let k = 0, i = ring * N, o = ring * N * 4; k < N; k++, i++, o += 4) {
+      const v = st[i];
+      if (v < 0) { out[o] = INSIDE[0]; out[o + 1] = INSIDE[1]; out[o + 2] = INSIDE[2]; }
+      else {
+        let t = Math.sqrt(v) * density;
+        t -= Math.floor(t);
+        const j = ((t * LUT_N) | 0) * 3;
+        out[o] = lut[j]; out[o + 1] = lut[j + 1]; out[o + 2] = lut[j + 2];
+      }
+      out[o + 3] = 255;
+    }
+  }
+  function uploadRings(ring0, n) {
+    const gl = expGL.gl, N = exp.N;
+    while (n > 0) {
+      const m = Math.min(n, exp.HT - ring0);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, ring0, N, m, gl.RGBA, gl.UNSIGNED_BYTE, exp.rgba.subarray(ring0 * N * 4, (ring0 + m) * N * 4));
+      n -= m; ring0 = 0;
+    }
+  }
+  function onExpResult(d) {
+    if (!exp || !exp.active || d.gen !== exp.gen) return;
+    const N = exp.N, HT = exp.HT;
+    for (let j = 0; j < d.rows; j++) {
+      const row = d.row0 + j, ring = row % HT;
+      const src = d.buf.subarray(j * N, (j + 1) * N);
+      for (let k = 0; k < N; k++) exp.store[ring * N + k] = src[k] === -2 ? -1 : src[k];
+      colorizeRing(ring);
+      exp.got[ring] = row;
+    }
+    uploadRings(d.row0 % HT, d.rows);
+    baseVersion++;
+    while (exp.got[exp.done % HT] === exp.done) exp.done++;
+    exp.rowsSince += d.rows;
+    const now = performance.now();
+    if (now - exp.t0 > 400) {
+      const r = exp.rowsSince * 1000 / (now - exp.t0);
+      exp.rate = exp.rate ? exp.rate * 0.6 + r * 0.4 : r;
+      exp.t0 = now; exp.rowsSince = 0;
+    }
+  }
+  function expRecolor() {
+    for (let ring = 0; ring < exp.HT; ring++) if (exp.got[ring] >= 0) colorizeRing(ring);
+    uploadRings(0, exp.HT);
+    baseVersion++;
+  }
+  function drawExp() {
+    const g = expGL, gl = g.gl;
+    if (g.canvas.width !== W || g.canvas.height !== H) { g.canvas.width = W; g.canvas.height = H; }
+    gl.viewport(0, 0, W, H);
+    const A = (exp.lnR0 - Math.log(view.scale)) / exp.delta;
+    gl.uniform2f(g.U.uRes, W, H);
+    gl.uniform1f(g.U.uA, A - exp.HT * Math.floor(A / exp.HT));   // keep float32 small; REPEAT does the rest
+    gl.uniform1f(g.U.uInvDelta, 1 / exp.delta);
+    gl.uniform1f(g.U.uHT, exp.HT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  // one frame of a dive drawn from the map
+  function expStep(dt) {
+    // the map works in plain double units; very deep dives continue with the normal renderer
+    if (G !== 0 || zoomL() > 260) { stopExp(true); dive.noExp = true; return; }
+    target = diveOffset();
+    if (!exp || !exp.active) {
+      // first bring C to the exact centre (after looking around while paused), then start the map
+      const offPx = Math.hypot(target.cx - view.cx, target.cy - view.cy) / view.scale;
+      if (offPx > 0.5) {
+        if (!returnToTarget(dt)) {
+          const a = 1 - Math.exp(-dt * 4);
+          view.cx += (target.cx - view.cx) * a; view.cy += (target.cy - view.cy) * a;
+          if (!renderBusy) dirty = true;
+        }
+        return;
+      }
+      view.cx = target.cx; view.cy = target.cy;
+      if (!startExp()) useExpMap = false;
+      return;
+    }
+    view.cx = target.cx; view.cy = target.cy;
+    if (zoomL() >= dive.endL) { arrived(); return; }
+    const need = Math.ceil(expRowFor(0.5 * view.scale));
+    if (!exp.ready) {
+      if (exp.done >= need) { exp.ready = true; expGL.canvas.hidden = false; }
+      else { effSpeed = 0; pumpExp(); return; }
+    }
+    // zoom only as fast as rows arrive, braking smoothly when the read-ahead runs low
+    const aheadD = (exp.done - need) * exp.delta / Math.LN2;
+    const rateD = exp.rate * exp.delta / Math.LN2;
+    const brake = Math.min(1, Math.max(0, (aheadD - 0.2) / 0.8));
+    // the measured row rate under-reads while the ring buffer is full, so a large read-ahead may
+    // be spent on top of it (one extra doubling per second per doubling of surplus)
+    const cap = rateD > 0 ? rateD * 0.85 + Math.max(0, aheadD - 1) : speed;
+    const goal = Math.min(speed, cap) * brake;
+    effSpeed += (goal - effSpeed) * (1 - Math.exp(-dt / (goal < effSpeed ? 0.6 : 1.5)));
+    view.scale *= Math.pow(2, -dt * effSpeed);
+    pumpExp();
   }
 
   /* ================= Targets ================= */
@@ -1281,8 +2043,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const c0x = view.cx + (px - W / 2) * view.scale;
     const c0y = view.cy - (py - H / 2) * view.scale;
     let s = view.scale * f;
-    s = Math.min(s, refScale() * 3);
-    s = Math.max(s, 1e-300);
+    if (G === 0) s = Math.min(s, refScale() * 3);
     view.scale = s;
     view.cx = c0x - (px - W / 2) * s;
     view.cy = c0y + (py - H / 2) * s;
@@ -1316,14 +2077,14 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const a = 1 - Math.exp(-dt * 3);
     view.cx += (target.cx - view.cx) * a;
     view.cy += (target.cy - view.cy) * a;
-    if (far > 0.5) view.scale = Math.min(view.scale * Math.pow(2, dt * 3), refScale() * 3);
+    if (far > 0.5) view.scale = G === 0 ? Math.min(view.scale * Math.pow(2, dt * 3), refScale() * 3) : view.scale * Math.pow(2, dt * 3);
     effSpeed = 0;
     if (!renderBusy) dirty = true;
     return true;
   }
 
   /* ================= Main loop ================= */
-  let lastT = performance.now();
+  let lastT = performance.now(), drawnSig = '', lastDrawT = 0, baseVersion = 0;
   function frame(t) {
     const dt = Math.min(0.1, (t - lastT) / 1000);
     lastT = t;
@@ -1337,14 +2098,16 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     }
 
     if (autozoom) {
-      if (view.scale <= stopScale()) {
+      if (atLimit()) {
         setAuto(false);
         limitHit = true;
+      } else if (dive && useExpMap && !dive.noExp) {
+        expStep(dt);
       } else if (dive) {
         target = diveOffset();
         if (returnToTarget(dt)) {
           // the view was moved away while paused: zoom out and head back first
-        } else if (zoomOf() >= dive.end) {
+        } else if (zoomL() >= dive.endL) {
           arrived();
         } else {
           const px = (target.cx - view.cx) / view.scale + W / 2;
@@ -1368,11 +2131,21 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       }
     }
 
-    if (dirty && W) { dirty = false; startRender(); }
+    const expShown = exp && exp.active && exp.ready;
+    renormScale();
+    if (dirty && W && !(exp && exp.active)) { dirty = false; startRender(); }
 
-    drawBase(ctx);
+    // draw only when the picture or the view changed (an idle page then costs almost nothing);
+    // in power-saving mode, at most 30 frames per second
+    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
+    const throttled = powerSave && t - lastDrawT < 30;
+    if (sig !== drawnSig && !throttled) {
+      drawnSig = sig; lastDrawT = t;
+      if (expShown) drawExp(); else drawBase(ctx);
+    }
+    const drawn = drawnSig === sig && lastDrawT === t;
 
-    if ((dive || mode !== 'straight') && autozoom && target) {
+    if (drawn && !expShown && (dive || mode !== 'straight') && autozoom && target) {
       const px = (target.cx - view.cx) / view.scale + W / 2;
       const py = -(target.cy - view.cy) / view.scale + H / 2;
       const r = 9 * DPR;
@@ -1394,18 +2167,23 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
 
   /* ================= HUD ================= */
-  let hudTick = 0;
+  let hudTick = 0, zoomHtml = '';
+  function fmtZoomL(L) {
+    if (L < 3) return '×' + (L < 1 ? Math.pow(10, L).toFixed(2) : Math.pow(10, L).toFixed(0));
+    const e = Math.floor(L);
+    return `×${Math.pow(10, L - e).toFixed(2)} × 10<sup>${e}</sup>`;
+  }
   function fmtZoom(z) {
     if (z < 1000) return '×' + (z < 10 ? z.toFixed(2) : z.toFixed(0));
     const e = Math.floor(Math.log10(z));
     return `×${(z / Math.pow(10, e)).toFixed(2)} × 10<sup>${e}</sup>`;
   }
-  function coordDigits() { return Math.max(4, Math.ceil(-Math.log10(view.scale)) + 1); }
+  function coordDigits() { return Math.max(4, Math.ceil(-(Math.log10(view.scale) + G * LOG10_2)) + 1); }
   function currentCoords() {
     const digits = coordDigits();
     return {
-      re: fixedToDec(anchor.x + dblToFixed(view.cx, P), P, digits),
-      im: fixedToDec(anchor.y + dblToFixed(view.cy, P), P, digits),
+      re: fixedToDec(anchor.x + dblToFixed(view.cx, P + G), P, digits),
+      im: fixedToDec(anchor.y + dblToFixed(view.cy, P + G), P, digits),
       digits,
     };
   }
@@ -1413,12 +2191,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function setText(el, s) { if (el.textContent !== s) el.textContent = s; }
   function updateHud() {
     if ((hudTick++ & 3) !== 0) return;
-    const z = zoomOf();
-    $('zoomOut').innerHTML = fmtZoom(z);
+    const Lz = zoomL();
+    const zh = fmtZoomL(Lz);
+    if (zoomHtml !== zh) { zoomHtml = zh; $('zoomOut').innerHTML = zh; }
     const c = currentCoords();
     setText($('reOut'), short(c.re));
     setText($('imOut'), short(c.im));
-    setText($('iterOut'), maxIterFor(z).toLocaleString('ja-JP'));
+    setText($('iterOut'), maxIterFor(Lz).toLocaleString('ja-JP'));
 
     const pert = renderParams && renderParams.pert;
     const wtag = wasmUsed ? (simdUsed ? '・WASM+SIMD' : '・WASM') : '・JS';
@@ -1428,7 +2207,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (phase === 'ref') st = `${fixRound ? `グリッチ修正 ${fixRound}回目・` : ''}参照軌道を計算中 ${Math.round(refProgress * 100)}%`;
     else if (phase === 'fix') st = `グリッチ修正 ${fixRound}回目`;
     else if (renderBusy) st = `描画中 ${Math.round(doneStrips / Math.max(1, totalStrips) * 100)}%`;
-    else st = `完了 ${Math.round(lastRenderMs)} ms・${NW}スレッド`;
+    else st = `完了 ${Math.round(lastRenderMs)} ms・${powerSave ? Math.min(3, NW) : NW}スレッド`;
+    if (exp && exp.active) {
+      const need = Math.ceil(expRowFor(0.5 * view.scale));
+      st = exp.ready
+        ? `指数マップ・先読み ×${Math.pow(2, Math.max(0, (exp.done - need) * exp.delta / Math.LN2)).toFixed(1)}`
+        : (exp.ref ? `指数マップを準備中 ${Math.min(99, Math.round(exp.done / Math.max(1, need) * 100))}%` : `参照軌道を計算中 ${Math.round(refProgress * 100)}%`);
+    }
     if (autozoom && dive) st = `「${dive.name}」へダイブ中・` + st;
     else if (autozoom) st = ({ tour: 'ツアー中・', slow: '境界を追跡中・', straight: '自動ズーム中・' })[mode] + st;
     if (autozoom) st += `・毎秒 ×${Math.pow(2, effSpeed).toFixed(2)}`;
@@ -1437,34 +2222,34 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     autoLabel();
 
     // progress toward the stopping depth
-    const lim = stopScale();
-    const total = Math.log10(refScale() / lim);
-    const frac = Math.max(0, Math.min(1, Math.log10(Math.max(1, z)) / total));
+    const total = limitL();
+    const frac = Math.max(0, Math.min(1, Math.max(0, Lz) / total));
     $('precBar').style.width = (frac * 100).toFixed(1) + '%';
-    const left = Math.log10(view.scale / lim);
-    setText($('engineOut'), julia ? 'ジュリア・double' : dblOnly ? 'doubleのみ' : pert ? (useBla ? '摂動論＋BLA' : '摂動論') : 'double');
+    const left = total - Lz;
+    const deep = G < 0;
+    setText($('engineOut'), (julia ? 'ジュリア・' : '') + (dblOnly ? 'doubleのみ' : pert ? (useBla ? '摂動論＋BLA' : '摂動論') + (deep ? '＋拡張指数' : '') : 'double'));
 
     let note, warn = false;
-    if (julia) {
-      note = left <= 0
-        ? 'ジュリア集合はdouble精度で計算しているため、ここが限界です（約10¹³倍）。'
-        : `ジュリア集合（c を固定し、初期値 z₀ を画面の位置にする）を double で計算しています。限界まであと約 10^${left.toFixed(1)} 倍です。`;
-      warn = left <= 0;
+    if (julia && !pert && !dblOnly) {
+      note = 'ジュリア集合（c を固定し、初期値 z₀ を画面の位置にする）を double で直接計算しています。倍率が 10¹⁰ を超えると摂動論に切り替わります。';
+    } else if (julia && pert && lastRef) {
+      note = `ジュリア集合を摂動論で計算しています。参照点からの軌道（${(lastRef.len - 1).toLocaleString('ja-JP')} 回）と、軌道の乗り換え先にする 0 からの軌道（c のマンデルブロ軌道）の2本を ${P} bit の多倍長で計算し、各ピクセルは差だけを double で追っています（JavaScript で計算）。` + (deep ? ' 差が double の指数の範囲より小さい間は、「double × 2のk乗」の形で持っています。' : '') + ` 停止する深さまであと約 10^${left.toFixed(0)} 倍。`;
     } else if (dblOnly) {
       if (left <= 0) { warn = true; note = 'double精度の限界を超えました。隣り合うピクセルの座標差を64bit浮動小数点で表せないため、画像がブロック状に崩れています。チェックを外すと摂動論で描き直します。'; }
       else note = `doubleだけで計算しています。限界まであと約 10^${left.toFixed(1)} 倍です。`;
     } else if (limitHit || left <= 0) {
       warn = true;
-      note = 'doubleの指数部の限界（約10⁻³⁰⁸）が近いため止めました。さらに先へ進むには、仮数と指数を別々に持つ拡張浮動小数点が必要です。';
+      note = `ここで止まります（約10^${MAX_L} 倍）。これより先は参照軌道の桁数と反復回数が大きくなりすぎるため、上限にしています。`;
     } else if (pert && lastRef) {
       note = `参照点1つの軌道を ${lastRef.P} bit の多倍長整数で ${(lastRef.len - 1).toLocaleString('ja-JP')} 回反復し（${Math.round(lastRef.ms)} ms）、各ピクセルは参照軌道との差だけを double で計算しています。` +
         (lastSkipFrac >= 0 ? ` BLAで反復の ${(lastSkipFrac * 100).toFixed(1)}% をまとめて飛ばしました（1枚 ${Math.round(lastPertMs)} ms）。` : (useBla ? '' : ` BLAはオフです（1枚 ${Math.round(lastPertMs)} ms）。`)) +
         (glitchCount ? ` 直近の描画では ${glitchCount.toLocaleString('ja-JP')} 画素のグリッチを別の参照点で計算し直しました。` : '') +
+        (deep ? ' 倍率が double の指数の範囲（約10³⁰⁸）を超えているので、各ピクセルの差は「double × 2のk乗」の形で持ち、JavaScript で計算しています。' : '') +
         ` 停止する深さまであと約 10^${left.toFixed(0)} 倍。`;
     } else if (pert) {
       note = '摂動論に切り替えました。参照軌道を計算しています。';
     } else {
-      note = `今は double で直接計算しています。倍率が 10¹⁰ を超えると、多倍長の参照軌道を使う摂動論に自動で切り替わります（最大で約 10^${(Math.log10(refScale() / MIN_SCALE)).toFixed(0)} 倍）。`;
+      note = `今は double で直接計算しています。倍率が 10¹⁰ を超えると、多倍長の参照軌道を使う摂動論に自動で切り替わります（最大で約 10^${MAX_L} 倍）。`;
     }
     const pn = $('precNote');
     setText(pn, note);
@@ -1479,7 +2264,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     return [(e.clientX - r.left) * DPR, (e.clientY - r.top) * DPR];
   }
   canvas.addEventListener('pointerdown', (e) => {
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     pointers.set(e.pointerId, localPx(e));
     canvas.classList.add('dragging');
     anim = null;
@@ -1566,11 +2351,15 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     autozoom = on;
     autoLabel();
     holdWake(on);
+    autoIter = 0;    // measured for a still view; zooming starts again from the depth rule
     if (on) {
       limitHit = false; anim = null; effSpeed = 0;
       if (dive) return;
       if (mode === 'slow') pickTarget(); else if (mode === 'tour' && !target) randomTarget();
-    } else requestRender(0);
+    } else {
+      if (exp && exp.active) stopExp(true);    // paused: the normal renderer refines the current view
+      requestRender(0);
+    }
   }
   const diveNote = $('diveNote');
   const diveDefault = diveNote.textContent;
@@ -1578,13 +2367,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     diveIdx = i;
     document.querySelectorAll('button.dive').forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
   }
-  function endDive() { if (dive) { dive = null; target = null; markDive(-1); diveNote.textContent = diveDefault; } }
+  function endDive() { if (dive) { stopExp(true); dive = null; target = null; markDive(-1); diveNote.textContent = diveDefault; } }
   function arrived() {
     const name = dive.name;
     target = null;
     dive = null;
     setAuto(false);
-    diveNote.textContent = `「${name}」に到着しました（×${zoomOf().toExponential(2)}）。ここからは手動で潜ったり、ツアーを始めたりできます。`;
+    diveNote.textContent = `「${name}」に到着しました（×${fmtL(zoomL(), 2)}）。ここからは手動で潜ったり、ツアーを始めたりできます。`;
     markDive(-1);
   }
   function startDive(i) {
@@ -1592,18 +2381,22 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     leaveJulia(false);
     setAuto(false);
     endDive();
-    goToStrings('-0.6', '0', 1);
     $('preset').value = '0';
     const digits = Math.max(d.re.length, d.im.length);
     const Pd = Math.max(128, Math.ceil(digits * 3.33) + 64);
-    dive = { name: d.name, x: decToFixed(d.re, Pd), y: decToFixed(d.im, Pd), P: Pd, end: d.end };
+    const dx = decToFixed(d.re, Pd), dy = decToFixed(d.im, Pd);
+    // with the exponential map the dive is centred on the destination from the start
+    if (useExpMap && expEnsureGL()) goTo(dx, dy, 0, Pd); else goToStrings('-0.6', '0', 0);
+    const endL = d.endL !== undefined ? d.endL : Math.log10(d.end);
+    dive = { name: d.name, x: dx, y: dy, P: Pd, endL };
     // near a minibrot of period p, escapes take many multiples of p iterations
     iterFloor = d.period ? d.period * 30 : 0;
+    iterTable = d.iterTable || null;
     iterPow = d.iterPow || 0;
     markDive(i);
-    diveNote.textContent = d.end === Infinity
-      ? `「${d.name}」へ潜っています。終点はなく、doubleの指数部の限界（約10²⁹⁰倍）まで進みます。`
-      : `「${d.name}」へ潜っています。×${d.end.toExponential(1)} で止まります。速さのスライダーで加速できます。`;
+    diveNote.textContent = endL === Infinity
+      ? `「${d.name}」へ潜っています。終点はなく、上限（約10⁷⁰⁰倍）まで進みます。約10²⁷⁰倍から先は指数マップをやめて通常の描画で潜ります。`
+      : `「${d.name}」へ潜っています。×${fmtL(endL, 1)} で止まります。速さのスライダーで加速できます。`;
     setAuto(true);
   }
   const divesEl = $('dives');
@@ -1622,7 +2415,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   $('kind-m').addEventListener('click', () => leaveJulia(true));
   $('kind-j').addEventListener('click', () => enterJulia());
   $('auto').addEventListener('click', () => { if (autozoom) { setAuto(false); } else setAuto(true); });
-  $('reset').addEventListener('click', () => { endDive(); setAuto(false); if (julia) { goToStrings('0', '0', 0.9); $('preset').value = '0'; return; } goToStrings('-0.6', '0', 1); $('preset').value = '0'; });
+  $('reset').addEventListener('click', () => { endDive(); setAuto(false); if (julia) { goToStrings('0', '0', Math.log10(0.9)); $('preset').value = '0'; return; } goToStrings('-0.6', '0', 0); $('preset').value = '0'; });
 
   const MODE_NOTES = {
     tour: '出発点は画面中心に集中した正規分布の乱数で決めます。設定した倍率だけ進むたびに、隣り合うピクセル値の差が上位1%の点のうち、前のターゲットに最も近い点へ乗り換えます。',
@@ -1656,6 +2449,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   });
   $('useWasm').checked = useWasm;
   $('useWasm').addEventListener('change', (e) => { useWasm = e.target.checked; requestRender(0); });
+  $('powerSave').checked = powerSave;
+  $('powerSave').addEventListener('change', (e) => {
+    powerSave = e.target.checked;
+    try { localStorage.setItem('mb.power', powerSave ? '1' : '0'); } catch (_) {}
+  });
+  $('useExpMap').addEventListener('change', (e) => { useExpMap = e.target.checked; if (!useExpMap) stopExp(true); });
+  $('autoIter').addEventListener('change', (e) => { useAutoIter = e.target.checked; autoIter = 0; requestRender(0); });
   $('useSimd').addEventListener('change', (e) => { useSimd = e.target.checked; requestRender(0); });
   $('useInterior').addEventListener('change', (e) => { useInterior = e.target.checked; requestRender(0); });
   $('useBla').addEventListener('change', (e) => { useBla = e.target.checked; lastSkipFrac = -1; requestRender(0); });
@@ -1666,7 +2466,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   presetSel.addEventListener('change', () => {
     const p = PRESETS[+presetSel.value];
     leaveJulia(false); endDive(); setAuto(false);
-    goToStrings(p.re, p.im, p.zoom);
+    goToStrings(p.re, p.im, Math.log10(p.zoom));
   });
 
   const coordIn = $('coordIn'), coordMsg = $('coordMsg');
@@ -1674,8 +2474,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   $('copyCoord').addEventListener('click', () => {
     const c = currentCoords();
     const text = julia
-      ? `julia\n${julia.reStr}\n${julia.imStr}\n${c.re}\n${c.im}\n${zoomOf().toExponential(4)}`
-      : `${c.re}\n${c.im}\n${zoomOf().toExponential(4)}`;
+      ? `julia\n${julia.reStr}\n${julia.imStr}\n${c.re}\n${c.im}\n${fmtL(zoomL(), 4)}`
+      : `${c.re}\n${c.im}\n${fmtL(zoomL(), 4)}`;
     coordIn.value = text;
     const done = () => say('現在地を書き出してクリップボードにコピーしました。');
     const fail = () => { coordIn.select(); say('現在地を書き出しました。選択済みなのでそのままコピーできます。'); };
@@ -1685,20 +2485,23 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const parts = coordIn.value.trim().split(/[\s,]+/).filter(Boolean);
     if (parts[0] && parts[0].toLowerCase() === 'julia') {
       // julia <c re> <c im> <z re> <z im> [zoom]
-      const cr = Number(parts[1]), ci = Number(parts[2]), zoomJ = parts[5] ? Number(parts[5]) : 0.9;
-      if (!isFinite(cr) || !isFinite(ci) || parts.length < 5) { say('ジュリア集合の形式: julia c実部 c虚部 中心実部 中心虚部 倍率', true); return; }
+      const cr = Number(parts[1]), ci = Number(parts[2]), zoomJ = parts[5] ? parseL(parts[5]) : Math.log10(0.9);
+      const Pc = Math.max(128, Math.ceil(Math.max(parts[1].length, parts[2].length) * 3.33) + 64);
+      const bx = decToFixed(parts[1], Pc), by = decToFixed(parts[2], Pc);
+      if (!isFinite(cr) || !isFinite(ci) || parts.length < 5 || bx === null || by === null) { say('ジュリア集合の形式: julia c実部 c虚部 中心実部 中心虚部 倍率', true); return; }
       endDive(); setAuto(false);
-      if (!julia) savedMandel = { x: anchor.x + dblToFixed(view.cx, P), y: anchor.y + dblToFixed(view.cy, P), P, zoom: zoomOf(), mode };
-      julia = { cr, ci, reStr: parts[1], imStr: parts[2] };
+      if (!julia) savedMandel = { x: anchor.x + dblToFixed(view.cx, P + G), y: anchor.y + dblToFixed(view.cy, P + G), P, zoom: zoomL(), mode };
+      julia = { cr, ci, reStr: parts[1], imStr: parts[2], bx, by, bP: Pc };
+      critRef = null;
       if (goToStrings(parts[3], parts[4], zoomJ)) say('ジュリア集合のその場所へ移動しました。'); else say('数値として読めませんでした。', true);
       syncSetKind();
       return;
     }
     leaveJulia(false);
     if (parts.length < 2) { say('実部と虚部を空白か改行で区切って入れてください。倍率は省略できます。', true); return; }
-    const zoom = parts[2] ? Number(parts[2].replace(/^×/, '')) : 1;
+    const zoomL0 = parts[2] ? parseL(parts[2]) : 0;
     endDive(); setAuto(false);
-    if (goToStrings(parts[0], parts[1], zoom)) say('移動しました。');
+    if (goToStrings(parts[0], parts[1], zoomL0)) say('移動しました。');
     else say('数値として読めませんでした。例: -0.7436 0.1318 1e8', true);
   });
 
