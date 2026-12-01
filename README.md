@@ -50,6 +50,9 @@ npm run build:wasm
 
 SIMD 版と、SIMD の部分を除いた通常版の 2 つを作り、それぞれ `WASM_SIMD_B64` と `WASM_B64` に埋め込みます。
 
+### 検証ツール
+`tools/verify/` に、多倍長での直接反復による真値と、アプリのカーネルの値を照合するスクリプトがあります。使い方は [`tools/verify/README.md`](tools/verify/README.md) を見てください。
+
 ## マンデルバルブ（`mandelbulb/`）
 - 点を球座標で表し「長さを n 乗、角度を n 倍」して zⁿ の代わりにする White–Nylander の式（次数 n は 2〜16）
 - 距離推定によるレイマーチング、ソフトシャドウ、環境光遮蔽
