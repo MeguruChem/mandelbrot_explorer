@@ -16,7 +16,7 @@
 |---|---|---|
 | マンデルブロ・エクスプローラー | https://claude.ai/artifact/4bhSBNyTiaxZ18gMQCXkhh | Version 27 |
 | マンデルバルブ | https://claude.ai/artifact/QetBZ55LQABLnsYhF9ehfv | — |
-| バーニングシップ・エクスプローラー | https://claude.ai/artifact/YUueHRJHzXNv3QxQ7iLtZn | Version 2 |
+| バーニングシップ・エクスプローラー | https://claude.ai/artifact/YUueHRJHzXNv3QxQ7iLtZn | Version 3 |
 
 - どれも非公開です（持ち主のみ閲覧可）。
 - 新しいセッションから更新するときは、まず Artifact ツールの `read` でこの URL を読み、`url` を指定して publish します。`url` を付けずに publish すると別の URL のページができてしまいます。
