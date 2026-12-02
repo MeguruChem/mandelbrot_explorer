@@ -1,0 +1,1183 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; height: 100%; }
+body { margin: 0; font: 14px/1.5 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<title>バーニングシップ・エクスプローラー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap">
+<style>
+/* Layout: full-bleed fractal canvas; a floating instrument panel (top-left on desktop, bottom sheet on phones), a colour panel and a coordinate readout. Same single dark look as the Mandelbrot explorer, with an ember accent for the "burning" family. */
+:root {
+  --bg: #08070a;
+  --panel: rgba(16, 12, 14, 0.85);
+  --panel-solid: #150f12;
+  --line: rgba(214, 160, 150, 0.2);
+  --fg: #efe8e6;
+  --muted: #a89a98;
+  --accent: #ff8a4c;
+  --accent-ink: #1d0d04;
+  --warn: #ff7a6b;
+  --ok: #9bd6a2;
+  --font-ui: "IBM Plex Sans JP", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-ui); overflow: hidden; }
+#app { position: relative; height: 100%; width: 100%; overflow: hidden; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; background: var(--bg); }
+#view.dragging { cursor: grabbing; }
+[hidden] { display: none !important; }
+
+#panel {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  left: max(16px, env(safe-area-inset-left, 0px));
+  width: 300px;
+  max-height: calc(100% - 32px);
+  overflow: hidden;
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: flex; flex-direction: column;
+}
+.p-fixed { flex: none; border-bottom: 1px solid var(--line); }
+.p-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px 10px; }
+.p-head h1 { font-size: 13px; font-weight: 700; margin: 0; letter-spacing: 0.01em; min-width: 0; }
+.p-head h1 small { display: block; font-family: var(--font-num); font-size: 10.5px; font-weight: 400; color: var(--muted); letter-spacing: 0.04em; margin-top: 2px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 14px 8px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 7px 2px; font-size: 12px; letter-spacing: -0.01em; }
+.seg button + button { border-left: 1px solid var(--line); }
+#kinds { grid-auto-flow: row; grid-template-columns: 1.35fr 1fr 1fr; }
+.seg button[aria-pressed="true"] { background: rgba(255, 138, 76, 0.15); color: var(--fg); font-weight: 700; }
+.formula { margin: 0 14px 10px; font-family: var(--font-num); font-size: 11.5px; line-height: 1.6; color: var(--fg); background: rgba(255,255,255,0.04); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; overflow-wrap: anywhere; }
+.actions { padding: 0 14px 12px; }
+.p-body { padding: 14px; overflow-y: auto; min-height: 0; flex: 1 1 auto; overscroll-behavior: contain; }
+.pane { display: flex; flex-direction: column; gap: 14px; }
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 0 6px; }
+.tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 9px 4px 8px; color: var(--muted); font-size: 13px; }
+.tabs button:hover { color: var(--fg); border-color: transparent; border-bottom-color: var(--line); }
+.tabs button[aria-selected="true"] { color: var(--fg); font-weight: 700; border-bottom-color: var(--accent); }
+#panel.collapsed .tabs, #panel.collapsed .p-body, #panel.collapsed .formula { display: none; }
+#panel.collapsed .p-fixed { border-bottom: 0; }
+
+#look {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  right: max(16px, env(safe-area-inset-right, 0px));
+  width: 230px;
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.look-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: transparent; border: 0; border-radius: 10px; padding: 10px 14px; font-size: 13px; font-weight: 700; }
+.look-head:hover { border-color: transparent; }
+.look-head::after { content: "▾"; color: var(--muted); font-weight: 400; margin-left: auto; transition: transform 0.15s; }
+.look-head[aria-expanded="false"]::after { transform: rotate(-90deg); }
+.swatch { width: 54px; height: 10px; border-radius: 3px; border: 1px solid var(--line); flex: none; }
+.look-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line); }
+#look.collapsed { width: auto; }
+#look.collapsed .look-body { display: none; }
+
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+button, select { font: inherit; font-size: 13px; color: var(--fg); background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 7px; padding: 7px 11px; cursor: pointer; }
+button:hover, select:hover { border-color: rgba(255, 200, 180, 0.45); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+button.primary[aria-pressed="true"] { background: transparent; color: var(--accent); }
+button.ghost { background: transparent; border-color: transparent; padding: 4px 8px; color: var(--muted); white-space: nowrap; flex: none; }
+select { width: 100%; background-color: var(--panel-solid); }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > label, .lbl { font-size: 11px; letter-spacing: 0.08em; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.field output { font-family: var(--font-num); color: var(--fg); letter-spacing: 0; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.45; cursor: pointer; }
+.check input { margin-top: 3px; accent-color: var(--accent); }
+.check span small { display: block; color: var(--muted); font-size: 11.5px; }
+.meter { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ok), var(--accent) 70%, var(--warn)); }
+.note { font-size: 12px; line-height: 1.6; color: var(--muted); margin: 0; }
+.note.warn { color: var(--warn); }
+.hint { font-size: 12px; line-height: 1.7; color: var(--muted); margin: 0; padding: 0; list-style: none; }
+.hint b { color: var(--fg); font-weight: 500; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
+textarea { width: 100%; box-sizing: border-box; font-family: var(--font-num); font-size: 11.5px; line-height: 1.5; color: var(--fg); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 7px; padding: 8px; resize: vertical; word-break: break-all; }
+.dives { display: flex; flex-direction: column; gap: 6px; }
+button.dive { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 11px; }
+button.dive b { font-weight: 500; font-size: 13px; }
+button.dive small { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+button.dive[aria-pressed="true"] { border-color: var(--accent); background: rgba(255, 138, 76, 0.1); }
+button.dive[aria-pressed="true"] b { color: var(--accent); }
+#coordMsg { font-size: 12px; color: var(--muted); min-height: 1em; }
+#coordMsg.err { color: var(--warn); }
+
+#hud {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  max-width: calc(100% - 32px);
+  pointer-events: none;
+}
+.hud-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hud-btn { pointer-events: auto; flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; font-family: var(--font-num); font-size: 15px; line-height: 1; color: var(--muted); background: rgba(255,255,255,0.06); border-radius: 6px; }
+.hud-btn:hover { color: var(--fg); }
+#hud.compact .hud-more { display: none; }
+#hud.compact .hud-status .k { display: none; }
+#hud.compact { padding: 6px 8px 6px 10px; }
+#hud .zoom { font-size: 20px; font-weight: 500; color: var(--fg); letter-spacing: -0.01em; }
+#hud .zoom sup { font-size: 12px; }
+#hud .k { color: var(--muted); display: inline-block; width: 5.2em; }
+#hud .coord { word-break: break-all; }
+#status { color: var(--accent); }
+
+@media (max-width: 640px) {
+  #panel {
+    top: auto;
+    left: max(10px, env(safe-area-inset-left, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    width: auto;
+    max-height: 55%;
+  }
+  .p-head { padding: 10px 14px 8px; }
+  .p-head h1 small { display: none; }
+  .actions { padding-bottom: 10px; }
+  .actions button { padding: 6px 10px; }
+  #hud {
+    max-width: calc(100% - 20px);
+    right: auto;
+    left: max(10px, env(safe-area-inset-left, 0px));
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    bottom: auto;
+    font-size: 11px;
+    padding: 8px 10px;
+  }
+  #hud .zoom { font-size: 15px; }
+  #hud.compact .zoom { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+</style>
+
+<div id="app">
+  <canvas id="view" aria-label="フラクタルの描画領域。ドラッグで移動、ホイールかピンチで拡大縮小。"></canvas>
+
+  <aside id="panel">
+    <div class="p-fixed">
+      <div class="p-head">
+        <h1>バーニングシップ・エクスプローラー<small>絶対値の入った z² + c の仲間 ／ 約 10¹³ 倍まで</small></h1>
+        <button class="ghost" id="toggle" aria-expanded="true" aria-controls="ptabs pbody">たたむ</button>
+      </div>
+      <div class="seg" id="kinds" role="group" aria-label="描くフラクタル">
+        <button id="kind-0" aria-pressed="true">バーニングシップ</button>
+        <button id="kind-1" aria-pressed="false">セルティック</button>
+        <button id="kind-2" aria-pressed="false">バッファロー</button>
+      </div>
+      <div class="seg" role="group" aria-label="集合の種類">
+        <button id="type-m" aria-pressed="true">c を動かす</button>
+        <button id="type-j" aria-pressed="false">ジュリア型</button>
+      </div>
+      <div class="formula" id="formula"></div>
+      <div class="row actions">
+        <button class="primary" id="auto" aria-pressed="false">▶ 自動ズーム</button>
+        <button id="tour">ランダムツアー開始</button>
+        <button id="reset">全体に戻る</button>
+      </div>
+      <div class="tabs" id="ptabs" role="tablist" aria-label="操作パネルの切り替え">
+        <button role="tab" id="tab-explore" aria-controls="pane-explore" aria-selected="true">探索</button>
+        <button role="tab" id="tab-dest" aria-controls="pane-dest" aria-selected="false" tabindex="-1">行き先</button>
+        <button role="tab" id="tab-calc" aria-controls="pane-calc" aria-selected="false" tabindex="-1">計算</button>
+        <button role="tab" id="tab-look" aria-controls="pane-look" aria-selected="false" tabindex="-1" hidden>表示</button>
+      </div>
+    </div>
+    <div class="p-body" id="pbody">
+      <section class="pane" id="pane-explore" role="tabpanel" aria-labelledby="tab-explore">
+        <div class="field">
+          <label for="mode">自動ズームの進み方</label>
+          <select id="mode">
+            <option value="tour">ツアー：乱数で出発し、模様の細かい所を追う</option>
+            <option value="straight">中心にまっすぐ潜る</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="speed">自動ズームの最高速度 <output id="speedOut"></output></label>
+          <input type="range" id="speed" min="0.3" max="5" step="0.1" value="1.2">
+          <p class="note">描画が追いつかないときは、この値を上限に自動で減速します。</p>
+        </div>
+        <hr>
+        <p class="note" id="kindNote"></p>
+        <ul class="hint">
+          <li><b>ドラッグ</b> 移動（自動ズーム中もかじ取りできます）</li>
+          <li><b>ホイール／ピンチ</b> 拡大・縮小</li>
+          <li><b>ダブルクリック</b> その点を3倍に（Shift で縮小）</li>
+          <li><b>Space</b> 一時停止・再開 ／ <b>+ −</b> 拡大縮小</li>
+        </ul>
+      </section>
+
+      <section class="pane" id="pane-dest" role="tabpanel" aria-labelledby="tab-dest" hidden>
+        <div class="field">
+          <span class="lbl">ダイブ</span>
+          <div class="dives" id="dives"></div>
+          <p class="note" id="diveNote">押すと全体表示に戻り、その点を目指してまっすぐ潜ります。</p>
+        </div>
+        <hr>
+        <div class="field">
+          <label for="preset">見どころへ移動</label>
+          <select id="preset"></select>
+        </div>
+        <div class="field">
+          <label for="coordIn">座標（Re・Im・倍率）</label>
+          <textarea id="coordIn" rows="4" spellcheck="false" placeholder="-1.762&#10;-0.028&#10;40"></textarea>
+          <div class="row">
+            <button id="copyCoord">現在地を書き出す</button>
+            <button id="goCoord">この座標へ移動</button>
+          </div>
+          <span id="coordMsg"></span>
+        </div>
+      </section>
+
+      <section class="pane" id="pane-calc" role="tabpanel" aria-labelledby="tab-calc" hidden>
+        <div class="field">
+          <span class="lbl">double の精度の限界まで</span>
+          <div class="meter"><i id="precBar"></i></div>
+          <p class="note" id="precNote"></p>
+        </div>
+        <div class="field">
+          <label for="quality">描画品質</label>
+          <select id="quality">
+            <option value="std">標準：画面の解像度で計算</option>
+            <option value="lite">軽量：解像度を半分にする</option>
+          </select>
+          <p class="note">止まっている間は、4ピクセルおきの下描きのあとに全ピクセルを計算します。自動ズーム中は粗い格子だけ計算します。</p>
+        </div>
+        <label class="check" for="flip">
+          <input type="checkbox" id="flip">
+          <span>虚部を下向きにとる
+            <small>画面の下ほど虚部が大きくなるように描きます。バーニングシップとバッファローは、こうすると帆と炎が上を向いた、よく知られた向きになります。</small>
+          </span>
+        </label>
+        <hr>
+        <label class="check" for="powerSave">
+          <input type="checkbox" id="powerSave">
+          <span>省電力（スマホ向け）
+            <small>計算に使うスレッドを3つまでにし、画面の更新を毎秒30回に抑えます。</small>
+          </span>
+        </label>
+        <label class="check" for="useWasm">
+          <input type="checkbox" id="useWasm" checked>
+          <span>WebAssemblyで計算する
+            <small>外すと同じ反復を JavaScript で実行します。</small>
+          </span>
+        </label>
+        <label class="check" for="useSimd">
+          <input type="checkbox" id="useSimd" checked>
+          <span>SIMDで2ピクセルずつ計算する
+            <small>128bit SIMD 命令で、隣り合う2ピクセルを同じ命令で同時に反復します。</small>
+          </span>
+        </label>
+        <hr>
+        <label class="check" for="autoIter">
+          <input type="checkbox" id="autoIter" checked>
+          <span>反復上限を自動で調整する
+            <small>描き終えるたびに、上限ぎりぎりで発散した点が多ければ上限を上げて描き直し、余裕があれば下げます。</small>
+          </span>
+        </label>
+        <div class="field">
+          <label for="iters">反復回数の倍率 <output id="itersOut"></output></label>
+          <input type="range" id="iters" min="-1" max="3" step="0.25" value="0">
+        </div>
+      </section>
+      <section class="pane" id="pane-look" role="tabpanel" aria-labelledby="tab-look" hidden></section>
+    </div>
+  </aside>
+
+  <aside id="look">
+    <button class="look-head" id="lookToggle" aria-expanded="true" aria-controls="lookBody">
+      <span>表示</span><span class="swatch" id="swatch" aria-hidden="true"></span>
+    </button>
+    <div class="look-body" id="lookBody">
+      <div class="field">
+        <label for="palette">配色</label>
+        <select id="palette"></select>
+      </div>
+      <div class="field">
+        <label for="density">色の密度 <output id="densityOut"></output></label>
+        <input type="range" id="density" min="-4" max="1" step="0.05" value="-1.6">
+      </div>
+    </div>
+  </aside>
+
+  <div id="hud">
+    <div class="hud-top">
+      <div class="zoom" id="zoomOut">×1</div>
+      <button class="hud-btn" id="hudToggle" aria-expanded="true" aria-controls="hudMore" aria-label="座標表示を小さくする">−</button>
+    </div>
+    <div class="hud-more" id="hudMore">
+      <div class="coord" id="cRow" hidden><span class="k">c</span><span id="cOut"></span></div>
+      <div class="coord"><span class="k">Re</span><span id="reOut"></span></div>
+      <div class="coord"><span class="k">Im</span><span id="imOut"></span></div>
+      <div><span class="k">反復上限</span><span id="iterOut"></span></div>
+      <div><span class="k">計算</span><span id="engHud"></span></div>
+    </div>
+    <div class="hud-status"><span class="k">状態</span><span id="status">準備中</span></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+
+  /* ================= Pixel worker ================= */
+  // A job is a strip of rows. grid g > 1: only every g-th row and column (plus the last ones) is
+  // computed and each cell is filled with its top-left sample (preview). grid 1: every pixel;
+  // with d.prev (the strip of the preview picture) the grid points are taken from it.
+  const workerSrc = `
+    var statIters = 0;
+    // same formulas as wasm/absfrac.ts (kind 0 Burning Ship, 1 Celtic, 2 Buffalo)
+    function smooth(n, mag) { const v = n - Math.log(Math.log(mag) * 0.5 / Math.LN2) / Math.LN2; return v > 0 ? v : 0; }
+    function pt(kind, julia, a0, b0, maxIter, jr, ji) {
+      let x = julia ? a0 : 0, y = julia ? b0 : 0;
+      const a = julia ? jr : a0, b = julia ? ji : b0;
+      let px = x, py = y, per = 0, perLen = 8, n = 0;
+      for (; n < maxIter; n++) {
+        const x2 = x * x, y2 = y * y, xy = x * y;
+        if (kind === 0) { x = x2 - y2 + a; y = 2 * Math.abs(xy) + b; }
+        else if (kind === 1) { x = Math.abs(x2 - y2) + a; y = 2 * xy + b; }
+        else { x = Math.abs(x2 - y2) + a; y = 2 * Math.abs(xy) + b; }
+        const mag = x * x + y * y;
+        if (mag > 1e6) { statIters += n; return smooth(n + 1, mag); }
+        if (x === px && y === py) { statIters += n; return -1; }
+        if (++per > perLen) { per = 0; perLen *= 2; px = x; py = y; }
+      }
+      statIters += n;
+      return -1;
+    }
+    const ABS_B64 = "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";
+    const ABS_SIMD_B64 = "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";
+    let wasm = null, hasSimd = false, outOff = 0;
+    function instantiate(b64) {
+      const bin = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      if (!WebAssembly.validate(bin)) return null;
+      return new WebAssembly.Instance(new WebAssembly.Module(bin), {}).exports;
+    }
+    try { wasm = instantiate(ABS_SIMD_B64); hasSimd = !!wasm; } catch (err) { wasm = null; }
+    try { if (!wasm) wasm = instantiate(ABS_B64); } catch (err) { wasm = null; }
+    if (wasm) outOff = (wasm.heapBase() + 15) & ~15;
+    function ensureMem(bytes) {
+      const need = bytes - wasm.memory.buffer.byteLength;
+      if (need > 0) wasm.memory.grow(Math.ceil(need / 65536));
+    }
+
+    onmessage = function (e) {
+      const d = e.data, W = d.W, H = d.H, y0 = d.y0, y1 = d.y1, g = d.grid;
+      const kind = d.kind, julia = d.julia ? 1 : 0, f = d.flip ? -1 : 1, s = d.scale, maxIter = d.maxIter;
+      const useW = !!(wasm && d.wasm), useS = useW && hasSimd && d.simd;
+      if (useW) { ensureMem(outOff + 4 * (W + 16)); wasm.resetStats(); }
+      statIters = 0;
+      const tmp = useW ? null : new Float32Array(W + 16);
+      // n points of row py starting at pixel column px0, every step columns, into dst[at..]; pixel px is
+      // at cx + (px + 1/2 - W/2) s, computed the same way whichever call it is part of
+      function row(px0, step, n, py, dst, at) {
+        const p0 = px0 + 0.5 - W / 2, yy = d.cy - f * (py + 0.5 - H / 2) * s;
+        if (useW) {
+          (useS ? wasm.row2 : wasm.row)(kind, julia, d.cx, s, p0, step, yy, n, maxIter, d.jr, d.ji, outOff);
+          dst.set(new Float32Array(wasm.memory.buffer, outOff, n), at);
+        } else {
+          for (let i = 0; i < n; i++) tmp[i] = pt(kind, julia, d.cx + (p0 + i * step) * s, yy, maxIter, d.jr, d.ji);
+          dst.set(tmp.subarray(0, n), at);
+        }
+      }
+      const out = new Float32Array(W * (y1 - y0));
+      // grid rows: multiples of g (of 4, the preview's grid, in a full pass) and the last row
+      const sg = g > 1 ? g : 4, onRow = (y) => y % sg === 0 || y === H - 1;
+      if (g > 1) {
+        // samples at columns 0, g, 2g, ... and W - 1, on rows that are multiples of g and the last row
+        const nx = Math.ceil(W / g), lastX = (W - 1) % g !== 0;
+        const S = new Float32Array(nx + 1);
+        let sy = -1, Srow = null;
+        for (let y = y0; y < y1; y++) {
+          if (onRow(y)) {
+            row(0, g, nx, y, S, 0);
+            if (lastX) row(W - 1, 1, 1, y, S, nx);
+            Srow = S.slice(); sy = y;
+          }
+          const o = (y - y0) * W;
+          if (Srow) for (let x = 0; x < W; x++) out[o + x] = (lastX && x === W - 1) ? Srow[nx] : Srow[Math.floor(x / g)];
+        }
+      } else {
+        const prev = d.prev && d.prev.length === out.length ? d.prev : null;
+        const seg = new Float32Array(W);
+        for (let y = y0; y < y1; y++) {
+          const o = (y - y0) * W;
+          if (prev && onRow(y)) {
+            // grid points (every 4th column and the last one) come from the preview
+            for (let x = 0; x < W; x += 4) {
+              out[o + x] = prev[o + x];
+              const n = Math.min(3, W - 1 - x);
+              if (n > 0) { row(x + 1, 1, n, y, seg, 0); out.set(seg.subarray(0, n), o + x + 1); }
+            }
+            out[o + W - 1] = prev[o + W - 1];
+          } else row(0, 1, W, y, out, o);
+        }
+      }
+      const iters = useW ? wasm.statIters.value : statIters;
+      postMessage({ gen: d.gen, y0, y1, buf: out, iters, wasm: useW, simd: useS }, [out.buffer]);
+    };
+  `;
+  const workerURL = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
+  const NW = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+  const workers = [];
+  for (let i = 0; i < NW; i++) {
+    const w = new Worker(workerURL);
+    w.busy = false;
+    w.onmessage = (e) => onResult(w, e.data);
+    workers.push(w);
+  }
+
+  /* ================= The three fractals ================= */
+  // z = x + iy, c = a + ib. Dive and preset coordinates on the real axis use the nuclei of the
+  // real quadratic map x <- x^2 + a (on the real axis all three reduce to it): period 3, 4, 6, 8.
+  const NUC = { 3: -1.7548776662466929, 4: -1.9407998065294847, 6: -1.9963761377111937, 8: -1.9997740486937274 };
+  const KINDS = [
+    {
+      name: 'バーニングシップ', formula: 'x ← x² − y² + a,   y ← 2|xy| + b', flip: true,
+      home: { cx: -0.45, cy: -0.5, L: 0 },
+      note: '各回の z² の前に、実部と虚部の両方を絶対値にします。左に伸びるアンテナの上に、本体とそっくりの小さな船が並びます。',
+      presets: [
+        { name: '船団（アンテナ上の小船と帆柱）', cx: -1.762, cy: -0.028, z: 40 },
+        { name: '周期4の小船', cx: NUC[4], cy: -0.0012, z: 600 },
+      ],
+      dives: [
+        { name: '周期4の小船', desc: 'アンテナの上の、帆柱が炎のように立つ小さな船。', cx: NUC[4], cy: -0.0012, z: 600 },
+        { name: '周期6の小船', desc: 'アンテナの先端寄りにある、さらに小さな船（約10⁵倍）。', cx: NUC[6], cy: -0.25 * 3 / 1.3e5, z: 1.3e5 },
+        { name: '周期8の小船', desc: '先端 c = −2 のすぐ手前の船（約3×10⁷倍）。', cx: NUC[8], cy: -0.25 * 3 / 3e7, z: 3e7 },
+      ],
+    },
+    {
+      name: 'セルティック', formula: 'x ← |x² − y²| + a,   y ← 2xy + b', flip: false,
+      home: { cx: -0.45, cy: 0, L: 0 },
+      note: 'z² の実部だけを絶対値にします。実軸について上下対称で、アンテナの周りに十字の枝が繰り返し現れます。',
+      presets: [
+        { name: '周期3のコピー', cx: NUC[3], cy: 0, z: 60 },
+        { name: '周期4のコピーと十字の枝', cx: NUC[4], cy: 0, z: 300 },
+      ],
+      dives: [
+        { name: '周期4のコピー', desc: '十字に広がる枝の中心にある小さなセルティック。', cx: NUC[4], cy: 0, z: 1500 },
+        { name: '周期6のコピー', desc: 'アンテナの先端寄りの、さらに小さなコピー（約3×10⁵倍）。', cx: NUC[6], cy: 0, z: 3e5 },
+        { name: 'アンテナの先端 c = −2', desc: '十字の枝が、拡大しても同じ形で現れ続けます。double の限界（約10¹³倍）まで潜ります。', cx: -2, cy: 0, z: Infinity },
+      ],
+    },
+    {
+      name: 'バッファロー', formula: 'x ← |x² − y²| + a,   y ← 2|xy| + b', flip: true,
+      home: { cx: -0.5, cy: -0.3, L: Math.log10(1.1) },
+      note: 'z² の実部と虚部の両方を絶対値にします。バーニングシップと同じく、アンテナの上に小さなコピーが並びます。',
+      presets: [
+        { name: '周期3のコピー', cx: NUC[3], cy: -0.012, z: 30 },
+        { name: '周期4のコピー', cx: NUC[4], cy: -0.0015, z: 500 },
+      ],
+      dives: [
+        { name: '周期4のコピー', desc: 'アンテナの上の小さなバッファロー。', cx: NUC[4], cy: -0.0015, z: 500 },
+        { name: '周期6のコピー', desc: 'アンテナの先端寄りの、さらに小さなコピー（約10⁵倍）。', cx: NUC[6], cy: -0.25 * 3 / 1.3e5, z: 1.3e5 },
+        { name: '周期8のコピー', desc: '先端 c = −2 のすぐ手前のコピー（約3×10⁷倍）。', cx: NUC[8], cy: -0.25 * 3 / 3e7, z: 3e7 },
+      ],
+    },
+  ];
+
+  /* ================= Palettes ================= */
+  const PALETTES = [
+    { name: '残り火', stops: ['#07040a', '#3a0d12', '#9c2a0e', '#f07a1f', '#ffd27a', '#fff6e6', '#f07a1f', '#3a0d12'] },
+    { name: '深海と夕焼け', stops: ['#000764', '#206bcb', '#edffff', '#ffaa00', '#000200'] },
+    { name: '氷河', stops: ['#020814', '#0b2a4a', '#1f6f8b', '#8fd3d8', '#f4fbff', '#5fa8c4', '#0b2a4a'] },
+    { name: '墨と金', stops: ['#08070a', '#2b2620', '#8a6a2f', '#e9c873', '#fffaf0', '#8a6a2f', '#2b2620'] },
+    { name: '虹（色相環）', hsl: true },
+    { name: 'モノクロ', stops: ['#000000', '#ffffff'] },
+  ];
+  const LUT_N = 2048, INSIDE = [6, 5, 8];
+  let lut = new Uint8Array(LUT_N * 3);
+  function hex(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  function buildLUT(p) {
+    const out = new Uint8Array(LUT_N * 3);
+    if (p.hsl) {
+      for (let i = 0; i < LUT_N; i++) {
+        const h = i / LUT_N * 6, c = 0.85, x = c * (1 - Math.abs(h % 2 - 1)), m = 0.12;
+        let r = 0, g = 0, b = 0;
+        if (h < 1) [r, g, b] = [c, x, 0]; else if (h < 2) [r, g, b] = [x, c, 0]; else if (h < 3) [r, g, b] = [0, c, x];
+        else if (h < 4) [r, g, b] = [0, x, c]; else if (h < 5) [r, g, b] = [x, 0, c]; else [r, g, b] = [c, 0, x];
+        out[i * 3] = (r + m) * 255; out[i * 3 + 1] = (g + m) * 255; out[i * 3 + 2] = (b + m) * 255;
+      }
+      return out;
+    }
+    const st = p.stops.map(hex), k = st.length;
+    for (let i = 0; i < LUT_N; i++) {
+      const t = i / LUT_N * k, j = Math.floor(t), f = t - j, a = st[j % k], b = st[(j + 1) % k], sf = f * f * (3 - 2 * f);
+      for (let c = 0; c < 3; c++) out[i * 3 + c] = a[c] + (b[c] - a[c]) * sf;
+    }
+    return out;
+  }
+
+  /* ================= State ================= */
+  const canvas = $('view'), ctx = canvas.getContext('2d');
+  const store = {
+    get(k) { try { return localStorage.getItem('bs.' + k); } catch (_) { return null; } },
+    set(k, v) { try { localStorage.setItem('bs.' + k, v); } catch (_) {} },
+  };
+  let W = 0, H = 0, DPR = 1;
+  let kind = Math.max(0, Math.min(2, +(store.get('kind') || 0) || 0));
+  let julia = null;                 // { cr, ci } while drawing the Julia type
+  let savedView = null;             // the c-plane view to return to
+  const flips = [true, false, true];
+  // view: centre (cx, cy) and the size of one pixel (scale) in the plane being drawn
+  const view = { cx: 0, cy: 0, scale: 0.01 };
+  let base = document.createElement('canvas'), bctx = base.getContext('2d');
+  let spare = document.createElement('canvas'), sctx = spare.getContext('2d');
+  let baseView = null, baseVersion = 0;
+  let vals = new Float32Array(1);
+  let gen = 0, queue = [], outstanding = 0, passes = [], passIdx = 0, renderBusy = false;
+  let renderParams = null, renderStart = 0, lastRenderMs = 0, doneStrips = 0, totalStrips = 0, renderEma = 0;
+  let dirty = true, renderTimer = 0, doneScale = 0, statIters = 0;
+  let density = Math.pow(10, -1.6 / 2), iterMult = 1, speed = 1.2;
+  let autozoom = false, mode = 'tour', target = null, limitHit = false, lastRetargetScale = 0, effSpeed = 0, anim = null, returning = false;
+  let dive = null, useWasm = typeof WebAssembly === 'object', useSimd = true, wasmUsed = false, simdUsed = false;
+  let useAutoIter = true, autoIter = 0, autoReruns = 0;
+  let quality = store.get('quality') === 'lite' ? 'lite' : store.get('quality') === 'std' ? 'std' : (window.matchMedia('(max-width: 640px)').matches ? 'lite' : 'std');
+  let powerSave = false;
+  try { const ps = localStorage.getItem('bs.power'); powerSave = ps ? ps === '1' : window.matchMedia('(pointer: coarse)').matches; } catch (_) {}
+
+  const refScale = () => 3 / Math.min(W, H);
+  const zoomOf = () => refScale() / view.scale;
+  // pixel (px, py) -> point of the plane; with flip the imaginary axis points down the screen
+  const flipF = () => (flips[kind] ? -1 : 1);
+  const toPlane = (px, py, v = view) => [v.cx + (px - W / 2) * v.scale, v.cy - flipF() * (py - H / 2) * v.scale];
+  // double resolution: neighbouring pixels must stay distinct numbers
+  function limitScale() { return 2.2e-16 * Math.max(Math.abs(view.cx), Math.abs(view.cy), 1e-3) * 8; }
+  const atLimit = () => view.scale <= limitScale();
+  const limitL = () => Math.log10(refScale() / limitScale());
+
+  function iterRule(L0) {
+    const L = Math.max(0, L0);
+    return 150 + 70 * Math.pow(L, 1.6);
+  }
+  function maxIterFor(L) {
+    const base = useAutoIter && autoIter && !autozoom ? autoIter : iterRule(L);
+    return Math.round(iterMult * base);
+  }
+  // after a still picture: more than 1% of the screen escaping in the top half of the limit means
+  // structure is cut off (double it); a limit far above what was used is lowered. Kept between 1/4
+  // and 8 times the depth rule.
+  function adaptIter() {
+    if (!useAutoIter || renderParams.quick) return false;
+    const cur = renderParams.maxIter;
+    let all = 0, esc = 0, near = 0, maxEsc = 0;
+    for (let i = 0; i < vals.length; i += 7) {
+      const v = vals[i]; all++;
+      if (v >= 0) { esc++; if (v > maxEsc) maxEsc = v; if (v > 0.5 * cur) near++; }
+    }
+    if (esc < 50) return false;
+    let next = cur;
+    if (near > all * 0.01) next = cur * 2;
+    else if (maxEsc * 1.3 + 200 < cur * 0.6) next = Math.max(maxEsc * 1.3 + 200, cur / 1.5, 200);
+    const rule = iterRule(Math.log10(zoomOf()));
+    autoIter = Math.min(rule * 8, Math.max(rule / 4, next / iterMult));
+    return iterMult * autoIter > cur * 1.05;
+  }
+
+  function goTo(cx, cy, L) {
+    view.cx = cx; view.cy = cy; view.scale = refScale() / Math.pow(10, L);
+    target = null; baseView = null; doneScale = 0; renderEma = 0; autoIter = 0; limitHit = false;
+    requestRender(0);
+  }
+  function goHome() {
+    if (julia) goTo(0, 0, Math.log10(0.9));
+    else { const h = KINDS[kind].home; goTo(h.cx, h.cy, h.L); }
+  }
+
+  /* ================= Sizing ================= */
+  function resize(force) {
+    const oldRef = W ? refScale() : 0;
+    DPR = Math.min(window.devicePixelRatio || 1, 2) * (quality === 'lite' ? 0.5 : 1);
+    const r = canvas.getBoundingClientRect();
+    const nW = Math.max(1, Math.round(r.width * DPR)), nH = Math.max(1, Math.round(r.height * DPR));
+    if (force !== true && nW === W && nH === H) return;
+    W = nW; H = nH;
+    canvas.width = W; canvas.height = H;
+    base.width = spare.width = W; base.height = spare.height = H;
+    vals = new Float32Array(W * H);
+    if (oldRef) view.scale *= refScale() / oldRef; else view.scale = refScale();
+    baseView = null;
+    requestRender(0);
+  }
+
+  /* ================= Rendering ================= */
+  function drawBase(c) {
+    c.fillStyle = `rgb(${INSIDE})`;
+    c.fillRect(0, 0, W, H);
+    if (!baseView) return;
+    const k = baseView.scale / view.scale, f = flipF();
+    const dx = -W / 2 * k + (baseView.cx - view.cx) / view.scale + W / 2;
+    const dy = -H / 2 * k + f * (baseView.cy - view.cy) / view.scale * -1 + H / 2;
+    c.imageSmoothingEnabled = k < 1;
+    c.drawImage(base, dx, dy, W * k, H * k);
+  }
+  function startRender() {
+    drawBase(sctx);
+    [base, spare] = [spare, base];
+    [bctx, sctx] = [sctx, bctx];
+    baseView = { cx: view.cx, cy: view.cy, scale: view.scale };
+    baseVersion++;
+    gen++;
+    const L = Math.log10(zoomOf());
+    const quick = autozoom || !!anim;
+    renderParams = {
+      kind, julia: !!julia, jr: julia ? julia.cr : 0, ji: julia ? julia.ci : 0, flip: flips[kind],
+      cx: view.cx, cy: view.cy, scale: view.scale, maxIter: maxIterFor(L), wasm: useWasm, simd: useSimd, quick,
+    };
+    // while zooming: one coarse pass; when still: a preview every 4 pixels, then every pixel
+    const qg = DPR >= 2 ? 3 : 2;
+    passes = quick ? [{ grid: qg }] : [{ grid: 4 }, { grid: 1 }];
+    passIdx = 0; renderBusy = true; renderStart = performance.now();
+    doneStrips = 0; totalStrips = 0; statIters = 0;
+    for (const ps of passes) totalStrips += Math.ceil(H / stripRows(ps.grid));
+    enqueuePass();
+  }
+  const stripRows = (g) => (g >= 4 ? 32 : g === 3 ? 24 : 16);
+  function enqueuePass() {
+    const ps = passes[passIdx], rows = stripRows(ps.grid), strips = [];
+    for (let y = 0; y < H; y += rows) strips.push([y, Math.min(H, y + rows)]);
+    strips.sort((a, b) => Math.abs(a[0] + rows / 2 - H / 2) - Math.abs(b[0] + rows / 2 - H / 2));
+    const fromPreview = passIdx > 0 && passes[passIdx - 1].grid === 4 && ps.grid === 1;
+    queue = strips.map(([y0, y1]) => {
+      const job = { ...renderParams, gen, W, H, y0, y1, grid: ps.grid };
+      if (fromPreview) job.prev = vals.slice(y0 * W, y1 * W);
+      return job;
+    });
+    outstanding = queue.length;
+    pump();
+  }
+  const activeWorkers = () => (powerSave ? workers.slice(0, 3) : workers);
+  function pump() {
+    for (const w of activeWorkers()) {
+      if (!queue.length) break;
+      if (!w.busy) { w.busy = true; w.postMessage(queue.shift()); }
+    }
+  }
+  function onResult(w, d) {
+    w.busy = false;
+    if (d.gen === gen) {
+      statIters += d.iters || 0;
+      wasmUsed = !!d.wasm; simdUsed = !!d.simd;
+      vals.set(d.buf, d.y0 * W);
+      colorRows(d.y0, d.y1);
+      outstanding--; doneStrips++;
+      if (outstanding === 0) { passIdx++; if (passIdx < passes.length) enqueuePass(); else finishRender(); }
+    }
+    pump();
+  }
+  function colorRows(y0, y1) {
+    const im = bctx.createImageData(W, y1 - y0), px = im.data, off = y0 * W, n = (y1 - y0) * W;
+    for (let i = 0; i < n; i++) {
+      const v = vals[off + i], p = i * 4;
+      if (v < 0) { px[p] = INSIDE[0]; px[p + 1] = INSIDE[1]; px[p + 2] = INSIDE[2]; }
+      else {
+        let t = Math.sqrt(v) * density;
+        t -= Math.floor(t);
+        const j = ((t * LUT_N) | 0) * 3;
+        px[p] = lut[j]; px[p + 1] = lut[j + 1]; px[p + 2] = lut[j + 2];
+      }
+      px[p + 3] = 255;
+    }
+    bctx.putImageData(im, 0, y0);
+    baseVersion++;
+  }
+  function finishRender() {
+    renderBusy = false;
+    lastRenderMs = performance.now() - renderStart;
+    doneScale = baseView.scale;
+    if (autozoom && passes.length === 1) renderEma = renderEma ? renderEma * 0.6 + lastRenderMs * 0.4 : lastRenderMs;
+    if (autozoom && !dive && mode === 'tour') retarget();
+    if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; requestRender(0); }
+    else autoReruns = 0;
+  }
+  function recolor() {
+    if (renderBusy || !baseView) { requestRender(0); return; }
+    if (baseView.cx === view.cx && baseView.cy === view.cy && baseView.scale === view.scale) colorRows(0, H);
+    else requestRender(0);
+  }
+  function requestRender(delay) {
+    clearTimeout(renderTimer);
+    if (!delay) { dirty = true; return; }
+    renderTimer = setTimeout(() => { dirty = true; }, delay);
+  }
+
+  /* ================= Tour targets ================= */
+  // start: a random point near the centre; then, every doubling, the nearest pixel among the 1%
+  // with the largest change to their neighbours (the finest structure on screen)
+  function randomTarget() {
+    const sd = 0.15 * Math.min(W, H), u = Math.random() || 1e-9, v = Math.random(), r = Math.sqrt(-2 * Math.log(u));
+    const px = Math.min(W - 1, Math.max(0, W / 2 + r * Math.cos(2 * Math.PI * v) * sd));
+    const py = Math.min(H - 1, Math.max(0, H / 2 + r * Math.sin(2 * Math.PI * v) * sd));
+    const [x, y] = toPlane(px, py);
+    target = { cx: x, cy: y };
+    lastRetargetScale = view.scale;
+  }
+  function retarget() {
+    if (!target) { randomTarget(); return; }
+    if (baseView.scale > lastRetargetScale / 2) return;
+    const fill = renderParams.maxIter, D = passes[passes.length - 1].grid;
+    const val = (i) => { const v = vals[i]; return v < 0 ? fill : v; };
+    const grad = (x, y) => { const i = y * W + x, c = val(i); return Math.abs(val(i + D) - c) + Math.abs(val(i + D * W) - c); };
+    const xMax = W - 1 - D, yMax = H - 1 - D;
+    if (xMax < 1 || yMax < 1) return;
+    const sample = new Float32Array(3000);
+    for (let k = 0; k < sample.length; k++) sample[k] = grad(Math.floor(Math.random() * xMax), Math.floor(Math.random() * yMax));
+    sample.sort();
+    const thr = Math.max(sample[Math.floor(sample.length * 0.99)], 1e-6);
+    const f = flipF();
+    const tpx = (target.cx - baseView.cx) / baseView.scale + W / 2, tpy = -f * (target.cy - baseView.cy) / baseView.scale + H / 2;
+    let best = null, bestD = Infinity;
+    for (let y = 0; y < yMax; y += D) for (let x = 0; x < xMax; x += D) {
+      if (grad(x, y) >= thr) { const dd = (x - tpx) ** 2 + (y - tpy) ** 2; if (dd < bestD) { bestD = dd; best = [x, y]; } }
+    }
+    if (best) { const [x, y] = toPlane(best[0] + 0.5, best[1] + 0.5, baseView); target = { cx: x, cy: y }; }
+    lastRetargetScale = baseView.scale;
+  }
+
+  /* ================= View changes ================= */
+  function zoomAtPx(px, py, k) {
+    const [x0, y0] = toPlane(px, py);
+    view.scale = Math.min(view.scale * k, refScale() * 3);
+    view.scale = Math.max(view.scale, limitScale());
+    view.cx = x0 - (px - W / 2) * view.scale;
+    view.cy = y0 + flipF() * (py - H / 2) * view.scale;
+  }
+  // zoom at the rate the renderer can sustain (about 0.6 doublings per frame), braking as the view
+  // runs ahead of the last finished picture
+  function zoomFactor(dt) {
+    const ahead = doneScale ? Math.log2(doneScale / view.scale) : 0;
+    const sustainable = renderEma > 0 ? 0.6 / (renderEma / 1000) : Infinity;
+    const brake = Math.min(1, Math.max(0, (3 - ahead) / 1.5));
+    const goal = Math.min(speed, sustainable) * brake;
+    effSpeed += (goal - effSpeed) * (1 - Math.exp(-dt / (goal < effSpeed ? 0.9 : 1.5)));
+    return Math.pow(2, -dt * effSpeed);
+  }
+  // after looking around while paused: glide back to the target (zooming out if it is off screen)
+  function returnToTarget(dt) {
+    const dx = (target.cx - view.cx) / (W * view.scale), dy = (target.cy - view.cy) / (H * view.scale);
+    const far = Math.max(Math.abs(dx), Math.abs(dy));
+    if (far < 0.35) { returning = false; return false; }
+    if (!returning && far < 0.6) return false;
+    returning = true;
+    const a = 1 - Math.exp(-dt * 3);
+    view.cx += (target.cx - view.cx) * a; view.cy += (target.cy - view.cy) * a;
+    if (far > 0.5) view.scale = Math.min(view.scale * Math.pow(2, dt * 3), refScale() * 3);
+    effSpeed = 0;
+    if (!renderBusy) dirty = true;
+    return true;
+  }
+
+  /* ================= Main loop ================= */
+  let lastT = performance.now(), drawnSig = '', lastDrawT = 0, hudTick = 0;
+  function frame(t) {
+    const dt = Math.min(0.1, (t - lastT) / 1000);
+    lastT = t;
+    if (anim) {
+      const p = Math.min(1, (t - anim.t0) / anim.dur), e = 1 - Math.pow(1 - p, 3);
+      zoomAtPx(anim.px, anim.py, Math.exp((e - anim.done) * anim.logF));
+      anim.done = e;
+      if (p >= 1) { anim = null; requestRender(0); }
+    }
+    if (autozoom) {
+      if (atLimit()) { setAuto(false); limitHit = true; if (dive) arrived(); }
+      else if (dive) {
+        target = { cx: dive.cx, cy: dive.cy };
+        if (!returnToTarget(dt)) {
+          if (Math.log10(zoomOf()) >= dive.endL) arrived();
+          else {
+            const f = flipF();
+            zoomAtPx((target.cx - view.cx) / view.scale + W / 2, -f * (target.cy - view.cy) / view.scale + H / 2, zoomFactor(dt));
+            const a = 1 - Math.exp(-dt * 2.5);
+            view.cx += (target.cx - view.cx) * a; view.cy += (target.cy - view.cy) * a;
+            if (!renderBusy) dirty = true;
+          }
+        }
+      } else if (mode === 'tour' && target && returnToTarget(dt)) {
+        // heading back to the tour's target
+      } else {
+        view.scale *= zoomFactor(dt);
+        if (mode === 'tour' && target) {
+          const a = 1 - Math.exp(-dt * 2.2);
+          view.cx += (target.cx - view.cx) * a; view.cy += (target.cy - view.cy) * a;
+        }
+        if (!renderBusy) dirty = true;
+      }
+    }
+    // a new view starts a new picture at once (the old one's jobs are dropped by gen); while zooming
+    // automatically, dirty is only set between pictures (see above)
+    if (dirty && W) { dirty = false; startRender(); }
+
+    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
+    const throttled = powerSave && t - lastDrawT < 30;
+    if (sig !== drawnSig && !throttled) {
+      drawnSig = sig; lastDrawT = t;
+      drawBase(ctx);
+      if (autozoom && target && (dive || mode === 'tour')) {
+        const f = flipF(), px = (target.cx - view.cx) / view.scale + W / 2, py = -f * (target.cy - view.cy) / view.scale + H / 2, r = 9 * DPR;
+        ctx.save(); ctx.lineWidth = 1.5 * DPR; ctx.strokeStyle = 'rgba(255,138,76,0.95)';
+        ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(px - r * 1.8, py); ctx.lineTo(px - r * 0.6, py); ctx.moveTo(px + r * 0.6, py); ctx.lineTo(px + r * 1.8, py);
+        ctx.moveTo(px, py - r * 1.8); ctx.lineTo(px, py - r * 0.6); ctx.moveTo(px, py + r * 0.6); ctx.lineTo(px, py + r * 1.8);
+        ctx.stroke(); ctx.restore();
+      }
+    }
+    if ((hudTick++ & 3) === 0) updateHud();
+    requestAnimationFrame(frame);
+  }
+
+  /* ================= HUD ================= */
+  function fmtZoom(z) {
+    if (z < 1000) return '×' + (z < 10 ? z.toFixed(2) : z.toFixed(0));
+    const e = Math.floor(Math.log10(z));
+    return `×${(z / Math.pow(10, e)).toFixed(2)} × 10<sup>${e}</sup>`;
+  }
+  const digits = () => Math.max(4, Math.min(17, Math.ceil(-Math.log10(view.scale)) + 1));
+  const fmtNum = (v) => (v < 0 ? '−' : '+') + Math.abs(v).toFixed(digits());
+  let zoomHtml = '';
+  function setText(el, s) { if (el.textContent !== s) el.textContent = s; }
+  function updateHud() {
+    const z = zoomOf(), zh = fmtZoom(z);
+    if (zh !== zoomHtml) { zoomHtml = zh; $('zoomOut').innerHTML = zh; }
+    setText($('reOut'), fmtNum(view.cx));
+    setText($('imOut'), fmtNum(view.cy));
+    setText($('iterOut'), maxIterFor(Math.log10(z)).toLocaleString('ja-JP'));
+    setText($('engHud'), 'double' + (wasmUsed ? (simdUsed ? '・WASM+SIMD' : '・WASM') : '・JS'));
+    let st = renderBusy ? `描画中 ${Math.round(doneStrips / Math.max(1, totalStrips) * 100)}%` : `完了 ${Math.round(lastRenderMs)} ms・${powerSave ? Math.min(3, NW) : NW}スレッド`;
+    if (autozoom && dive) st = `「${dive.name}」へダイブ中・` + st;
+    else if (autozoom) st = (mode === 'tour' ? 'ツアー中・' : '自動ズーム中・') + st;
+    if (autozoom) st += `・毎秒 ×${Math.pow(2, effSpeed).toFixed(2)}`;
+    if (!autozoom && !renderBusy && (dive || (mode === 'tour' && target))) st = '一時停止中・' + st;
+    setText($('status'), st);
+    autoLabel();
+    const total = limitL(), L = Math.log10(z);
+    $('precBar').style.width = (Math.max(0, Math.min(1, L / total)) * 100).toFixed(1) + '%';
+    const pn = $('precNote'), left = total - L;
+    if (limitHit || left < 0.05) { setText(pn, 'double の精度の限界です（隣り合うピクセルの座標がもう区別できません）。これより深くは潜れません。'); pn.classList.add('warn'); }
+    else { setText(pn, `座標を 64bit 浮動小数点（double）で直接反復しています。限界まであと約 10^${left.toFixed(1)} 倍です。`); pn.classList.remove('warn'); }
+  }
+
+  /* ================= Input ================= */
+  const pointers = new Map();
+  let pinch = null;
+  function localPx(e) { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * DPR, (e.clientY - r.top) * DPR]; }
+  canvas.addEventListener('pointerdown', (e) => {
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    pointers.set(e.pointerId, localPx(e));
+    canvas.classList.add('dragging');
+    anim = null;
+    if (dive && autozoom) setAuto(false);
+    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId), cur = localPx(e), f = flipF();
+    pointers.set(e.pointerId, cur);
+    if (pointers.size === 1) {
+      const ddx = (cur[0] - prev[0]) * view.scale, ddy = -f * (cur[1] - prev[1]) * view.scale;
+      view.cx -= ddx; view.cy -= ddy;
+      if (target && autozoom && !dive) { target.cx -= ddx; target.cy -= ddy; }
+    } else if (pointers.size === 2 && pinch) {
+      const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      view.cx -= (m[0] - pinch.m[0]) * view.scale;
+      view.cy += f * (m[1] - pinch.m[1]) * view.scale;
+      if (d > 0) zoomAtPx(m[0], m[1], pinch.d / d);
+      pinch = { d, m };
+    }
+    if (!autozoom) requestRender(120);
+  });
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) { canvas.classList.remove('dragging'); requestRender(0); }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 16; else if (e.deltaMode === 2) dy *= 400;
+    const [px, py] = localPx(e);
+    zoomAtPx(px, py, Math.exp(Math.max(-300, Math.min(300, dy)) * 0.0018));
+    requestRender(140);
+  }, { passive: false });
+  canvas.addEventListener('dblclick', (e) => {
+    const [px, py] = localPx(e);
+    anim = { px, py, logF: Math.log(e.shiftKey ? 3 : 1 / 3), t0: performance.now(), dur: 380, done: 0 };
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, select, button, textarea')) return;
+    if (e.key === ' ') { e.preventDefault(); setAuto(!autozoom); }
+    else if (e.key === '+' || e.key === '=') anim = { px: W / 2, py: H / 2, logF: Math.log(1 / 2), t0: performance.now(), dur: 300, done: 0 };
+    else if (e.key === '-' || e.key === '_') anim = { px: W / 2, py: H / 2, logF: Math.log(2), t0: performance.now(), dur: 300, done: 0 };
+  });
+
+  /* ================= Controls ================= */
+  let wakeLock = null;
+  async function holdWake(on) {
+    try {
+      if (on && !wakeLock && navigator.wakeLock && document.visibilityState === 'visible') {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch (_) { wakeLock = null; }
+  }
+  document.addEventListener('visibilitychange', () => { if (autozoom) holdWake(true); });
+  function autoLabel() {
+    const b = $('auto'), resumable = !!dive || (mode === 'tour' && !!target);
+    const label = autozoom ? '❚❚ 一時停止' : resumable ? '▶ 再開' : '▶ 自動ズーム';
+    if (b.textContent !== label) b.textContent = label;
+    b.setAttribute('aria-pressed', String(autozoom));
+  }
+  function setAuto(on) {
+    if (on && atLimit() && !dive) { limitHit = true; return; }
+    autozoom = on;
+    autoLabel(); holdWake(on);
+    autoIter = 0;
+    if (on) { limitHit = false; anim = null; effSpeed = 0; if (!dive && mode === 'tour' && !target) randomTarget(); }
+    else requestRender(0);
+  }
+  const diveNote = $('diveNote'), diveDefault = diveNote.textContent;
+  function markDive(i) { document.querySelectorAll('button.dive').forEach((b, j) => b.setAttribute('aria-pressed', String(j === i))); }
+  function endDive() { if (dive) { dive = null; target = null; markDive(-1); diveNote.textContent = diveDefault; } }
+  function arrived() {
+    const name = dive.name;
+    dive = null; target = null;
+    setAuto(false);
+    diveNote.textContent = `「${name}」に到着しました（${fmtZoom(zoomOf()).replace(/<\/?sup>/g, '').replace(' × 10', 'e+')}）。ここからは手動で潜ったり、ツアーを始めたりできます。`;
+    markDive(-1);
+  }
+  function startDive(i) {
+    const d = KINDS[kind].dives[i];
+    leaveJulia(false);
+    setAuto(false); endDive();
+    goHome();
+    dive = { name: d.name, cx: d.cx, cy: d.cy, endL: isFinite(d.z) ? Math.log10(d.z) : Infinity };
+    markDive(i);
+    diveNote.textContent = isFinite(d.z) ? `「${d.name}」へ潜っています。×${d.z.toExponential(1).replace('e+', 'e+')} で止まります。` : `「${d.name}」へ潜っています。double の限界まで進みます。`;
+    setAuto(true);
+  }
+  function buildDestinations() {
+    const k = KINDS[kind], el = $('dives');
+    el.textContent = '';
+    k.dives.forEach((d, i) => {
+      const b = document.createElement('button');
+      b.className = 'dive'; b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+      const t = document.createElement('b'); t.textContent = d.name;
+      const sm = document.createElement('small'); sm.textContent = d.desc;
+      b.append(t, sm);
+      b.addEventListener('click', () => startDive(i));
+      el.append(b);
+    });
+    const sel = $('preset');
+    sel.textContent = '';
+    sel.add(new Option('全体', '-1'));
+    k.presets.forEach((p, i) => sel.add(new Option(p.name, String(i))));
+  }
+  function syncKind() {
+    for (let i = 0; i < 3; i++) $('kind-' + i).setAttribute('aria-pressed', String(i === kind));
+    $('type-m').setAttribute('aria-pressed', String(!julia));
+    $('type-j').setAttribute('aria-pressed', String(!!julia));
+    const k = KINDS[kind];
+    $('formula').textContent = julia
+      ? `${k.formula.replace(/a/g, 'cᵣ').replace(/b/g, 'cᵢ')}   （z₀ = 画面の点）`
+      : `${k.formula}   （z₀ = 0, c = a + ib）`;
+    $('kindNote').textContent = julia ? `ジュリア型：c を固定し、初期値 z₀ を画面の位置にして描いています。${k.note}` : k.note;
+    $('cRow').hidden = !julia;
+    if (julia) $('cOut').textContent = `${julia.cr.toPrecision(12)} ${julia.ci < 0 ? '−' : '+'} ${Math.abs(julia.ci).toPrecision(12)}i`;
+    $('flip').checked = flips[kind];
+    buildDestinations();
+  }
+  function setKind(i) {
+    if (i === kind) return;
+    setAuto(false); endDive();
+    kind = i; store.set('kind', String(i));
+    julia = null; savedView = null;
+    syncKind(); goHome();
+  }
+  function enterJulia() {
+    if (julia) return;
+    setAuto(false); endDive();
+    savedView = { cx: view.cx, cy: view.cy, scale: view.scale };
+    julia = { cr: view.cx, ci: view.cy };
+    target = null;
+    syncKind(); goHome();
+  }
+  function leaveJulia(restore) {
+    if (!julia) return;
+    setAuto(false);
+    julia = null;
+    syncKind();
+    if (restore && savedView) { view.cx = savedView.cx; view.cy = savedView.cy; view.scale = savedView.scale; baseView = null; autoIter = 0; requestRender(0); }
+    savedView = null;
+  }
+  for (let i = 0; i < 3; i++) $('kind-' + i).addEventListener('click', () => setKind(i));
+  $('type-m').addEventListener('click', () => leaveJulia(true));
+  $('type-j').addEventListener('click', () => enterJulia());
+  $('auto').addEventListener('click', () => setAuto(!autozoom));
+  $('tour').addEventListener('click', () => { endDive(); mode = 'tour'; $('mode').value = 'tour'; target = null; anim = null; randomTarget(); if (!autozoom) setAuto(true); });
+  $('reset').addEventListener('click', () => { endDive(); setAuto(false); goHome(); $('preset').value = '-1'; });
+  $('mode').addEventListener('change', (e) => { endDive(); mode = e.target.value; target = null; if (autozoom && mode === 'tour') randomTarget(); });
+  $('preset').addEventListener('change', (e) => {
+    const i = +e.target.value;
+    leaveJulia(false); endDive(); setAuto(false);
+    if (i < 0) goHome(); else { const p = KINDS[kind].presets[i]; goTo(p.cx, p.cy, Math.log10(p.z)); }
+  });
+  $('quality').value = quality;
+  $('quality').addEventListener('change', (e) => { quality = e.target.value; store.set('quality', quality); resize(true); });
+  $('flip').addEventListener('change', (e) => { flips[kind] = e.target.checked; baseView = null; target = null; requestRender(0); });
+  $('powerSave').checked = powerSave;
+  $('powerSave').addEventListener('change', (e) => { powerSave = e.target.checked; store.set('power', powerSave ? '1' : '0'); });
+  $('useWasm').checked = useWasm;
+  $('useWasm').addEventListener('change', (e) => { useWasm = e.target.checked; requestRender(0); });
+  $('useSimd').addEventListener('change', (e) => { useSimd = e.target.checked; requestRender(0); });
+  $('autoIter').addEventListener('change', (e) => { useAutoIter = e.target.checked; autoIter = 0; requestRender(0); });
+
+  const coordIn = $('coordIn'), coordMsg = $('coordMsg');
+  function say(msg, err) { coordMsg.textContent = msg; coordMsg.classList.toggle('err', !!err); }
+  const KIND_IDS = ['ship', 'celtic', 'buffalo'];
+  $('copyCoord').addEventListener('click', () => {
+    const z = zoomOf().toExponential(4), re = view.cx.toPrecision(17), im = view.cy.toPrecision(17);
+    const text = julia ? `${KIND_IDS[kind]} julia\n${julia.cr.toPrecision(17)}\n${julia.ci.toPrecision(17)}\n${re}\n${im}\n${z}` : `${KIND_IDS[kind]}\n${re}\n${im}\n${z}`;
+    coordIn.value = text;
+    const done = () => say('現在地を書き出してクリップボードにコピーしました。');
+    const fail = () => { coordIn.select(); say('現在地を書き出しました。選択済みなのでそのままコピーできます。'); };
+    try { navigator.clipboard.writeText(text).then(done, fail); } catch (_) { fail(); }
+  });
+  // format: [ship|celtic|buffalo] [julia c_re c_im] re im [zoom]
+  $('goCoord').addEventListener('click', () => {
+    let parts = coordIn.value.trim().split(/[\s,]+/).filter(Boolean);
+    const ki = KIND_IDS.indexOf((parts[0] || '').toLowerCase());
+    if (ki >= 0) parts = parts.slice(1);
+    const isJ = (parts[0] || '').toLowerCase() === 'julia';
+    if (isJ) parts = parts.slice(1);
+    const nums = parts.map(Number);
+    const need = isJ ? 4 : 2;
+    if (nums.length < need || nums.slice(0, need + 1).some((v) => !isFinite(v))) { say(isJ ? '形式: [種類] julia c実部 c虚部 実部 虚部 倍率' : '実部と虚部を空白か改行で区切って入れてください。倍率は省略できます。', true); return; }
+    endDive(); setAuto(false);
+    if (ki >= 0 && ki !== kind) { kind = ki; store.set('kind', String(ki)); }
+    if (isJ) { savedView = savedView || { cx: view.cx, cy: view.cy, scale: view.scale }; julia = { cr: nums[0], ci: nums[1] }; }
+    else { julia = null; savedView = null; }
+    syncKind();
+    const off = isJ ? 2 : 0, zoom = nums[off + 2] > 0 ? nums[off + 2] : 1;
+    goTo(nums[off], nums[off + 1], Math.log10(zoom));
+    say('移動しました。');
+  });
+
+  const palSel = $('palette');
+  PALETTES.forEach((p, i) => palSel.add(new Option(p.name, String(i))));
+  palSel.value = String(Math.max(0, Math.min(PALETTES.length - 1, +(store.get('palette') || 0) || 0)));
+  function paintSwatch() {
+    const stops = [];
+    for (let i = 0; i <= 8; i++) { const j = Math.floor(i / 8 * (LUT_N - 1)) * 3; stops.push(`rgb(${lut[j]},${lut[j + 1]},${lut[j + 2]})`); }
+    $('swatch').style.background = `linear-gradient(90deg, ${stops.join(',')})`;
+  }
+  palSel.addEventListener('change', () => { lut = buildLUT(PALETTES[+palSel.value]); store.set('palette', palSel.value); paintSwatch(); recolor(); });
+  const dens = $('density');
+  function syncDensity() { density = Math.pow(10, +dens.value / 2); $('densityOut').textContent = density.toFixed(3); }
+  dens.addEventListener('input', () => { syncDensity(); recolor(); });
+  const it = $('iters');
+  function syncIters() { iterMult = Math.pow(2, +it.value); $('itersOut').textContent = '×' + (iterMult < 1 ? iterMult.toFixed(2) : iterMult.toFixed(iterMult % 1 ? 2 : 0)); }
+  it.addEventListener('input', () => { syncIters(); requestRender(200); });
+  const sp = $('speed');
+  function syncSpeed() { speed = +sp.value; $('speedOut').textContent = `毎秒 ×${Math.pow(2, speed).toFixed(2)}`; }
+  sp.addEventListener('input', syncSpeed);
+
+  // panels: collapse, tabs (the display options move into a fourth tab on narrow screens), HUD size
+  const panel = $('panel'), toggle = $('toggle');
+  function setPanel(open) { panel.classList.toggle('collapsed', !open); toggle.setAttribute('aria-expanded', String(open)); toggle.textContent = open ? 'たたむ' : 'ひらく'; }
+  toggle.addEventListener('click', () => setPanel(panel.classList.contains('collapsed')));
+  const tabs = [...document.querySelectorAll('#ptabs [role="tab"]')];
+  function selectTab(id, focus) {
+    for (const t of tabs) {
+      const on = t.id === id;
+      t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+      if (on && focus) t.focus();
+    }
+    $('pbody').scrollTop = 0;
+    store.set('tab', id);
+  }
+  tabs.forEach((t) => {
+    t.addEventListener('click', () => selectTab(t.id));
+    t.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (d) { e.preventDefault(); const vis = tabs.filter((x) => !x.hidden), j = vis.indexOf(t); selectTab(vis[(j + d + vis.length) % vis.length].id, true); }
+    });
+  });
+  const look = $('look'), lookToggle = $('lookToggle');
+  function setLook(open) { look.classList.toggle('collapsed', !open); lookToggle.setAttribute('aria-expanded', String(open)); store.set('look', open ? '1' : '0'); }
+  lookToggle.addEventListener('click', () => setLook(look.classList.contains('collapsed')));
+  const hud = $('hud'), hudToggle = $('hudToggle');
+  function setHud(open) {
+    hud.classList.toggle('compact', !open);
+    hudToggle.setAttribute('aria-expanded', String(open));
+    hudToggle.textContent = open ? '−' : '+';
+    hudToggle.setAttribute('aria-label', open ? '座標表示を小さくする' : '座標表示を広げる');
+  }
+  hudToggle.addEventListener('click', () => { const open = hud.classList.contains('compact'); setHud(open); store.set('hud', open ? '1' : '0'); });
+  const mq = window.matchMedia('(max-width: 640px)');
+  const lookBody = $('lookBody'), paneLook = $('pane-look'), tabLook = $('tab-look');
+  function applyNarrow(n) {
+    const from = n ? lookBody : paneLook, to = n ? paneLook : lookBody;
+    while (from.firstChild) to.appendChild(from.firstChild);
+    look.hidden = n; tabLook.hidden = !n;
+    if (!n && tabLook.getAttribute('aria-selected') === 'true') selectTab('tab-explore');
+    const savedHud = store.get('hud');
+    setHud(savedHud ? savedHud === '1' : !n);
+  }
+  applyNarrow(mq.matches);
+  if (mq.addEventListener) mq.addEventListener('change', (e) => applyNarrow(e.matches));
+  if (mq.matches) setPanel(false);
+  const savedLook = store.get('look');
+  setLook(savedLook ? savedLook === '1' : true);
+  const savedTab = store.get('tab');
+  if (savedTab && $(savedTab) && !$(savedTab).hidden) selectTab(savedTab);
+
+  /* ================= Boot ================= */
+  lut = buildLUT(PALETTES[+palSel.value]);
+  paintSwatch();
+  syncDensity(); syncIters(); syncSpeed(); syncKind();
+  new ResizeObserver(resize).observe(canvas);
+  resize();
+  { const h = KINDS[kind].home; view.cx = h.cx; view.cy = h.cy; view.scale = refScale() / Math.pow(10, h.L); }
+  requestRender(0);
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>
