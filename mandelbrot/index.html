@@ -286,8 +286,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
             <option value="exact">正確：すべてのピクセルを計算</option>
             <option value="std">標準：なめらかな所は補間</option>
             <option value="lite">軽量：解像度を半分にして補間を増やす</option>
+            <option value="high">高画質：縦横2倍で計算して縮小（PC向け）</option>
           </select>
-          <p class="note">4ピクセルおきの格子点だけ計算し、各点の「集合までの推定距離」の円がマス全体を覆うとき（＝マスの中に集合がなさそうなとき）だけ、中を補間します。補間は色の元の値ではなく、集合の外側でなめらかな「ポテンシャル」の上で行います。標準は推定距離そのもの、軽量はその4倍の円で判定します。自動ズーム中は格子点だけ計算して、なめらかに埋めます。</p>
+          <p class="note">4ピクセルおきの格子点だけ計算し、各点の「集合までの推定距離」の円がマス全体を覆うとき（＝マスの中に集合がなさそうなとき）だけ、中を補間します。補間は色の元の値ではなく、集合の外側でなめらかな「ポテンシャル」の上で行います。標準は推定距離そのもの、軽量はその4倍の円で判定します。自動ズーム中は格子点だけ計算して、なめらかに埋めます。高画質は、標準と同じ計算を縦横2倍の解像度で行い、画面の大きさに縮小して表示します。細い糸のギザギザやちらつきが減るかわりに、計算は約4倍になります。</p>
         </div>
         <hr>
         <label class="check" for="powerSave">
@@ -1306,7 +1307,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   } catch (_) { powerSave = false; }
   try {
     const q = localStorage.getItem('mb.quality');
-    if (q === 'exact' || q === 'std' || q === 'lite') quality = q;
+    if (q === 'exact' || q === 'std' || q === 'lite' || q === 'high') quality = q;
     else if (window.matchMedia('(max-width: 640px)').matches || (navigator.hardwareConcurrency || 4) <= 4) quality = 'lite';
   } catch (_) {}
   let useBla = true, statIters = 0, statSkip = 0, lastSkipFrac = -1, lastPertMs = 0;
@@ -1509,10 +1510,19 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
 
   /* ================= Sizing ================= */
+  // canvas pixels per CSS pixel: lite half the screen resolution; high twice (supersampling: the
+  // browser shrinks the picture to the screen, averaging about 4 samples per pixel), capped at about
+  // 9 million pixels (4K) so a large or high-density screen does not get 16 times the work
+  function resFactor(r) {
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    if (quality === 'lite') return d * 0.5;
+    if (quality === 'high') return Math.max(d, Math.min(2 * d, Math.sqrt(9e6 / Math.max(1, r.width * r.height))));
+    return d;
+  }
   function resize(force) {
     const oldRef = W ? refScale() : 0;
-    DPR = Math.min(window.devicePixelRatio || 1, 2) * (quality === 'lite' ? 0.5 : 1);
     const r = canvas.getBoundingClientRect();
+    DPR = resFactor(r);
     const nW = Math.max(1, Math.round(r.width * DPR)), nH = Math.max(1, Math.round(r.height * DPR));
     if (force !== true && nW === W && nH === H) return;
     W = nW; H = nH;
@@ -1572,8 +1582,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     // final pass: interpolate a cell when (distance estimate x factor) covers it. 1/4 would be Koebe's
     // guaranteed bound but leaves almost nothing to interpolate when deep; 1 measured as visually
     // lossless at about 2x. At shallow zoom (plain double) the extra derivative costs more than it saves.
-    let finalTol = { exact: 0, std: 1, lite: 4 }[quality];
-    if (!pert && quality === 'std') finalTol = 0;
+    let finalTol = { exact: 0, std: 1, lite: 4, high: 1 }[quality];
+    if (!pert && (quality === 'std' || quality === 'high')) finalTol = 0;
     // while zooming: one coarse pass. When paused: preview, then progressively finer passes
     // (lite: x4 then x1, so a paused lite view still sharpens to the standard result).
     passes = quick ? [{ grid: quality === 'lite' ? qg + 1 : qg, tol: Infinity }]

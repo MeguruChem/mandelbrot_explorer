@@ -271,8 +271,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <select id="quality">
             <option value="std">標準：画面の解像度で計算</option>
             <option value="lite">軽量：解像度を半分にする</option>
+            <option value="high">高画質：縦横2倍で計算して縮小（PC向け）</option>
           </select>
-          <p class="note">止まっている間は、4ピクセルおきの下描きのあとに全ピクセルを計算します。自動ズーム中は粗い格子だけ計算します。</p>
+          <p class="note">止まっている間は、4ピクセルおきの下描きのあとに全ピクセルを計算します。自動ズーム中は粗い格子だけ計算します。高画質は縦横2倍の解像度で計算して画面の大きさに縮小するので、細かい模様のギザギザが減るかわりに、計算は約4倍になります。</p>
         </div>
         <label class="check" for="flip">
           <input type="checkbox" id="flip">
@@ -564,7 +565,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   let autozoom = false, mode = 'tour', target = null, limitHit = false, lastRetargetScale = 0, effSpeed = 0, anim = null, returning = false;
   let dive = null, useWasm = typeof WebAssembly === 'object', useSimd = true, wasmUsed = false, simdUsed = false;
   let useAutoIter = true, autoIter = 0, autoReruns = 0;
-  let quality = store.get('quality') === 'lite' ? 'lite' : store.get('quality') === 'std' ? 'std' : (window.matchMedia('(max-width: 640px)').matches ? 'lite' : 'std');
+  let quality = ['std', 'lite', 'high'].includes(store.get('quality')) ? store.get('quality') : (window.matchMedia('(max-width: 640px)').matches ? 'lite' : 'std');
   let powerSave = false;
   try { const ps = localStorage.getItem('bs.power'); powerSave = ps ? ps === '1' : window.matchMedia('(pointer: coarse)').matches; } catch (_) {}
 
@@ -617,10 +618,19 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
 
   /* ================= Sizing ================= */
+  // canvas pixels per CSS pixel: lite half the screen resolution; high twice (supersampling: the
+  // browser shrinks the picture to the screen, averaging about 4 samples per pixel), capped at about
+  // 9 million pixels (4K) so a large or high-density screen does not get 16 times the work
+  function resFactor(r) {
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    if (quality === 'lite') return d * 0.5;
+    if (quality === 'high') return Math.max(d, Math.min(2 * d, Math.sqrt(9e6 / Math.max(1, r.width * r.height))));
+    return d;
+  }
   function resize(force) {
     const oldRef = W ? refScale() : 0;
-    DPR = Math.min(window.devicePixelRatio || 1, 2) * (quality === 'lite' ? 0.5 : 1);
     const r = canvas.getBoundingClientRect();
+    DPR = resFactor(r);
     const nW = Math.max(1, Math.round(r.width * DPR)), nH = Math.max(1, Math.round(r.height * DPR));
     if (force !== true && nW === W && nH === H) return;
     W = nW; H = nH;
