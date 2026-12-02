@@ -934,14 +934,28 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         cosT = new Float64Array(N); sinT = new Float64Array(N);
         for (let k = 0; k < N; k++) { const th = 2 * Math.PI * (k + 0.5) / N; cosT[k] = Math.cos(th); sinT[k] = Math.sin(th); }
       }
+      // rows in units of 2^G (G < 0 past ~1e270); those and rows against a periodic reference
+      // (cut to one period at a minibrot's centre) run in the extended-range kernel
+      const G = d.G || 0, general = !!ref && (G < 0 || !!ref.periodic);
       let T = null;
       if (ref && d.bla) {
-        { const lc = Math.log2(d.cmax) + 1; if (blaStale(ref.bla, lc, false)) ref.bla = buildBLA(ref.Z, ref.len, lc, false); }
+        { const lc = Math.log2(d.cmax) + G + 1; if (blaStale(ref.bla, lc, false)) ref.bla = buildBLA(ref.Z, ref.len, lc, false); }
         T = ref.bla;
       }
       statIters = 0; statSkip = 0; wantDE = false;
       let f, f2 = null, usedWasm = false;
-      if (wasm && d.wasm) {
+      if (general) {
+        let gl = null;
+        if (wasm && d.wasm) { try { gl = layoutGen(ref, T, ref, T); } catch (err) { gl = null; loadedGen = null; loadedRef = null; } }
+        if (gl) {
+          const { pa } = gl;
+          wasm.setupGen(G, 0, d.maxIter, d.interior ? 1 : 0, pa.z, ref.len, pa.hdr, pa.top, pa.tn, pa.tc, pa.tv, ref.periodic ? 1 : 0,
+            pa.z, ref.len, pa.hdr, pa.top, pa.tn, pa.tc, pa.tv);
+          wasm.resetStats();
+          f = (a, b) => wasm.ptG(a, b);
+          usedWasm = true;
+        } else f = (a, b) => ptGen(a, b, d.maxIter, G, false, ref, T, ref, T, d.interior);
+      } else if (wasm && d.wasm) {
         if (ref) layout(ref, T);
         // scale 1: pt(px, py) evaluates C + (px, -py), either as a perturbation of C's orbit or,
         // for shallow rows (d.dbl), directly in double around absX/absY = C
@@ -1325,7 +1339,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
   // keep view.scale near 1 when deep (and G = 0 when shallow); everything stored is rescaled with it
   function renormScale() {
-    if (exp && exp.active) return;
     const e = Math.floor(Math.log2(view.scale));
     let d = 0;
     if (G === 0) { if (e < -900) d = e; }
@@ -1378,11 +1391,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     // while zooming the view changes every frame, so the depth rule is used as is
     const base = useAutoIter && autoIter && !autozoom ? autoIter : r.formula;
     return Math.round(iterMult * Math.max(base, r.floor));
-  }
-  // for exponential-map rows, which run ahead of the view: the depth rule
-  function expIterFor(zoom) {
-    const r = iterRule(Math.log10(zoom));
-    return Math.min(2e6, Math.round(iterMult * Math.max(r.formula, r.floor)));
   }
   // After a still picture: if more than 1% of the screen escaped only in the top half of the
   // limit, visible structure is being cut off, so double it; if the limit is far above what was
@@ -1901,7 +1909,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
      a ring buffer (2N rows); the zoom speed follows how fast rows arrive, so it never stalls. */
   let exp = null, expSeq = 0, expGL = null, expGLFailed = false, useExpMap = true, skipPreview = false;
   const cornerR = (s) => 0.5 * Math.hypot(W, H) * s * 1.02;
-  const expRowFor = (r) => (exp.lnR0 - Math.log(r)) / exp.delta;
+  // exp.lnR0 is the absolute ln of the outermost ring; r here is in the view's units (2^G)
+  const expRowFor = (r) => (exp.lnR0 - Math.log(r) - G * Math.LN2) / exp.delta;
   function expEnsureGL() {
     if (expGL) return expGL;
     if (expGLFailed) return null;
@@ -1957,7 +1966,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const N = quality === 'lite' ? 512 : 2048, HT = 2 * N;
     const prev = exp && exp.N === N ? exp : null;
     exp = {
-      N, HT, delta: 2 * Math.PI / N, lnR0: Math.log(cornerR(view.scale)),
+      N, HT, delta: 2 * Math.PI / N, lnR0: Math.log(cornerR(view.scale)) + G * Math.LN2,
       store: prev ? prev.store : new Float32Array(HT * N),
       rgba: prev ? prev.rgba : new Uint8Array(HT * N * 4),
       got: prev ? prev.got : new Int32Array(HT),
@@ -1993,8 +2002,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     // hundreds of thousands of iterations in big-integer arithmetic)
     if (handoff && exp.ref && exp.ref.Z) {
       const r = exp.ref;
-      mainRef = { id: r.id, x: r.x, y: r.y, P: r.P, maxIter: r.maxIter, len: r.len, escaped: r.escaped, ms: r.ms };
-      for (const w of workers) w.postMessage({ type: 'orbit', slot: 'main', id: r.id, Z: r.Z, len: r.len, tinyN: r.tinyN, tinyV: r.tinyV });
+      mainRef = { id: r.id, x: r.x, y: r.y, P: r.P, maxIter: r.maxIter, len: r.len, escaped: r.escaped, periodic: !!r.periodic, tinyN: r.tinyN, tinyV: r.tinyV, ms: r.ms };
+      for (const w of workers) w.postMessage({ type: 'orbit', slot: 'main', id: r.id, Z: r.Z, len: r.len, periodic: !!r.periodic, tinyN: r.tinyN, tinyV: r.tinyV });
     }
     if (expGL) expGL.canvas.hidden = true;
     requestRender(0);
@@ -2002,28 +2011,34 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   // Iteration limit for the ring of radius r. The ring stays on screen over a range of zooms; it is
   // judged at the zoom where it sits a quarter of the short side from the centre (mid screen), and
   // never deeper than the dive's end (the normal renderer would not go further either).
-  function rowIter(r) {
-    const zMid = refScale() * 0.25 * Math.min(W, H) / r;
-    return expIterFor(Math.min(zMid, dive && isFinite(dive.endL) ? Math.pow(10, Math.min(dive.endL, 300)) : Infinity));
+  // Radii are handled as absolute natural logs (lnr), since past ~1e-308 they are not doubles.
+  // The limit (the depth rule and the dive's table) is capped at 4 million, the dive's last value.
+  function rowIter(lnr) {
+    const Lmid = Math.log10(refScale() * 0.25 * Math.min(W, H)) - lnr / Math.LN10;
+    const r = iterRule(dive && isFinite(dive.endL) ? Math.min(Lmid, dive.endL) : Lmid);
+    return Math.min(4e6, Math.round(iterMult * Math.max(r.formula, r.floor)));
   }
-  // smallest ring radius the dive can still need (its centre pixel at the end zoom)
-  function expMinR() { return dive && isFinite(dive.endL) ? 0.25 * refScale() * Math.pow(10, -Math.min(dive.endL, 300)) : 0; }
+  // ln of the smallest ring radius the dive can still need (its centre pixel at the end zoom)
+  function expMinLnR() { return dive && isFinite(dive.endL) ? Math.log(0.25 * refScale()) - dive.endL * Math.LN10 : -Infinity; }
   // reference orbit at C, precise enough for the rows a little beyond the read-ahead from `row`
   function expRequestRef(row) {
     const ahead = Math.min(exp.HT, Math.ceil(8 * Math.LN2 / exp.delta) + 64);   // about x256 deeper
-    const rDeep = Math.max(Math.exp(exp.lnR0 - (row + ahead) * exp.delta), expMinR());
-    const bits = Math.ceil(-Math.log2(rDeep)) + 128;
-    const maxIter = Math.ceil(rowIter(rDeep) * 1.25);
+    const lnDeep = Math.max(exp.lnR0 - (row + ahead) * exp.delta, expMinLnR());
+    const bits = Math.ceil(-lnDeep / Math.LN2) + 128;
+    const maxIter = Math.ceil(rowIter(lnDeep) * 1.25);
     const sh = bits - dive.P;
     const x = sh >= 0 ? dive.x << BigInt(sh) : dive.x >> BigInt(-sh);
     const y = sh >= 0 ? dive.y << BigInt(sh) : dive.y >> BigInt(-sh);
+    // deep rows: the orbit may be cut to one period when that moves it by under 2^-40 of the
+    // sample spacing (the centre of the dive's minibrot); the extended-range kernel wraps around
+    const l2 = lnDeep / Math.LN2, wrap = l2 < -900 ? l2 + Math.log2(exp.delta) - 40 : undefined;
     const myGen = exp.gen;
     requestRefAt(x, y, bits, maxIter, 'exp', (r) => {
       if (!exp || exp.gen !== myGen) return;
-      exp.ref = r; exp.refDeepRow = rDeep <= expMinR() ? Infinity : row + ahead; exp.refBusy = false;
+      exp.ref = r; exp.refDeepRow = lnDeep <= expMinLnR() ? Infinity : row + ahead; exp.refBusy = false;
       lastRef = r;
       pumpExp();
-    });
+    }, undefined, wrap);
   }
   function pumpExp() {
     if (!exp || !exp.active || !exp.ref || queue.length) return;
@@ -2040,14 +2055,17 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         break;
       }
       const row0 = exp.sched;
-      const rFirst = Math.exp(exp.lnR0 - row0 * exp.delta), rLast = Math.exp(exp.lnR0 - (row0 + rows) * exp.delta);
+      const lnFirst = exp.lnR0 - row0 * exp.delta, lnLast = lnFirst - rows * exp.delta;
       // shallow rows (sample spacing far above double resolution) go straight in double, where the
       // cardioid test and periodicity check settle interior points at once
-      const dbl = rLast * exp.delta > 1e-12;
-      const maxIter = dbl ? rowIter(rLast) : Math.min(rowIter(rLast), exp.ref.escaped ? Infinity : exp.ref.len - 1);
+      const dbl = lnLast + Math.log(exp.delta) > Math.log(1e-12);
+      const ref = exp.ref;
+      const maxIter = dbl ? rowIter(lnLast) : Math.min(rowIter(lnLast), ref.escaped || ref.periodic ? Infinity : ref.len - 1);
+      // the job's unit 2^Gj keeps its radii near 1 (Gj = 0 while they are ordinary doubles)
+      const l2 = lnFirst / Math.LN2, Gj = l2 < -900 ? Math.floor(l2) : 0;
       w.busy = true;
-      w.postMessage({ type: 'exp', gen: exp.gen, refId: exp.ref.id, row0, rows, N: exp.N, lnR0: exp.lnR0, delta: exp.delta,
-        maxIter, bla: useBla, cmax: rFirst * 1.01, wasm: useWasm, simd: useSimd, interior: useInterior, dbl, cx: exp.cD.x, cy: exp.cD.y });
+      w.postMessage({ type: 'exp', gen: exp.gen, refId: ref.id, row0, rows, N: exp.N, lnR0: exp.lnR0 - Gj * Math.LN2, delta: exp.delta, G: Gj,
+        maxIter, bla: useBla, cmax: Math.exp(lnFirst - Gj * Math.LN2) * 1.01, wasm: useWasm, simd: useSimd, interior: useInterior, dbl, cx: exp.cD.x, cy: exp.cD.y });
       exp.sched += rows;
     }
   }
@@ -2103,7 +2121,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const g = expGL, gl = g.gl;
     if (g.canvas.width !== W || g.canvas.height !== H) { g.canvas.width = W; g.canvas.height = H; }
     gl.viewport(0, 0, W, H);
-    const A = (exp.lnR0 - Math.log(view.scale)) / exp.delta;
+    const A = (exp.lnR0 - Math.log(view.scale) - G * Math.LN2) / exp.delta;
     gl.uniform2f(g.U.uRes, W, H);
     gl.uniform1f(g.U.uA, A - exp.HT * Math.floor(A / exp.HT));   // keep float32 small; REPEAT does the rest
     gl.uniform1f(g.U.uInvDelta, 1 / exp.delta);
@@ -2112,8 +2130,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
   // one frame of a dive drawn from the map
   function expStep(dt) {
-    // the map works in plain double units; very deep dives continue with the normal renderer
-    if (G !== 0 || zoomL() > 260) { stopExp(true); dive.noExp = true; return; }
     target = diveOffset();
     if (!exp || !exp.active) {
       // first bring C to the exact centre (after looking around while paused), then start the map
@@ -2569,7 +2585,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     iterPow = d.iterPow || 0;
     markDive(i);
     diveNote.textContent = endL === Infinity
-      ? `「${d.name}」へ潜っています。終点はなく、上限（約10⁷⁰⁰倍）まで進みます。約10²⁷⁰倍から先は指数マップをやめて通常の描画で潜ります。`
+      ? `「${d.name}」へ潜っています。終点はなく、上限（約10⁷⁰⁰倍）まで進みます。`
       : `「${d.name}」へ潜っています。×${fmtL(endL, 1)} で止まります。速さのスライダーで加速できます。`;
     setAuto(true);
   }
