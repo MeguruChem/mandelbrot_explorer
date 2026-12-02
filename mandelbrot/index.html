@@ -825,7 +825,14 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       for (; i < n; i++) { v[i] = f(px[i], py[i]); if (dist) dist[i] = getDE(); }
     }
     // setDE(on): the distance estimate (an extra derivative per step) is needed only for the grid
-    // samples; the pixels of cells that are not interpolated are computed without it
+    // samples; the pixels of cells that are not interpolated are computed without it.
+    // Reuse across the passes of one picture (the grid points are the same in every pass: columns
+    // and rows that are multiples of 4, plus the last ones):
+    //   d.S / d.D  the grid values / distance estimates of this strip from the previous pass
+    //              (d.keepDE asks a pass without interpolation tolerance to compute D for the next);
+    //   d.prev     for a full pass after a grid-4 pass: this strip of the previous picture, whose
+    //              grid points are taken as they are.
+    // Returns { out, S, D }.
     function strip(d, f, getDE, f2, setDE) {
       const W = d.W, H = d.H, y0 = d.y0, y1 = d.y1, g = d.grid, tol = d.tol;
       const out = new Float32Array(W * (y1 - y0));
@@ -837,22 +844,30 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       if (ys[ys.length - 1] !== yl) ys.push(yl);
       const bx = new Float64Array(Math.max(W, 16) * 2), by = new Float64Array(bx.length), bv = new Float64Array(bx.length);
       if (g <= 1 || xs.length < 2 || ys.length < 2) {
+        const prev = g <= 1 && d.prev && d.prev.length === out.length ? d.prev : null;
         for (let y = y0; y < y1; y++) {
-          for (let x = 0; x < W; x++) { bx[x] = x; by[x] = y; }
-          evalMany(W, bx, by, bv, null, f, f2, getDE);
-          const row = (y - y0) * W;
-          for (let x = 0; x < W; x++) out[row + x] = bv[x];
+          const row = (y - y0) * W, onGrid = prev && (y % 4 === 0 || y === H - 1);
+          let n = 0;
+          for (let x = 0; x < W; x++) {
+            if (onGrid && (x % 4 === 0 || x === W - 1)) out[row + x] = prev[row + x];
+            else { bx[n] = x; by[n] = y; n++; }
+          }
+          evalMany(n, bx, by, bv, null, f, f2, getDE);
+          for (let k = 0; k < n; k++) out[row + bx[k]] = bv[k];
         }
-        return out;
+        return { out, S: null, D: null };
       }
-      const useDE = tol !== Infinity;
-      const nx = xs.length, ny = ys.length, S = new Float64Array(nx * ny), D = useDE ? new Float64Array(nx * ny) : null;
-      {
+      const useDE = tol !== Infinity, keepD = useDE || !!d.keepDE;
+      const nx = xs.length, ny = ys.length;
+      let S, D;
+      if (d.S && d.S.length === nx * ny && (!useDE || (d.D && d.D.length === nx * ny))) { S = d.S; D = d.D || null; }
+      else {
+        S = new Float64Array(nx * ny); D = keepD ? new Float64Array(nx * ny) : null;
         const n = nx * ny, px = new Float64Array(n), py = new Float64Array(n);
         for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { px[j * nx + i] = xs[i]; py[j * nx + i] = ys[j]; }
-        if (useDE) setDE(true);
+        if (keepD) setDE(true);
         evalMany(n, px, py, S, D, f, f2, getDE);
-        if (useDE) setDE(false);
+        if (keepD) setDE(false);
       }
       for (let j = 0; j < ny - 1; j++) {
         const ya = ys[j], yb = ys[j + 1];
@@ -896,7 +911,14 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           }
         }
       }
-      return out;
+      // the grid points hold their computed values exactly (an interpolated corner can be off by
+      // rounding), so a following full pass can take them from the picture
+      for (let j = 0; j < ny; j++) {
+        if (ys[j] >= y1) continue;
+        const row = (ys[j] - y0) * W;
+        for (let i = 0; i < nx; i++) out[row + xs[i]] = S[j * nx + i];
+      }
+      return { out, S, D };
     }
 
     // ---- exponential map rows ----
@@ -1011,7 +1033,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       } else {
         f = (x, y) => ptD(d.absX + (x + 0.5 - W / 2) * d.scale, d.absY - (y + 0.5 - H / 2) * d.scale, d.maxIter);
       }
-      let out;
+      let out, smp = null;
       if (old) {
         out = old;
         // recompute only the marked pixels: -2 = glitch (fix pass), -3 = not known yet (reused picture)
@@ -1020,9 +1042,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           const i = (y - y0) * W + x;
           if (out[i] === need) out[i] = f(x, y);
         }
-      } else out = strip(d, f, getDE, f2, setDE);
+      } else { smp = strip(d, f, getDE, f2, setDE); out = smp.out; }
       const iters = usedWasm ? wasm.statIters.value : statIters, skipped = usedWasm ? wasm.statSkip.value : statSkip;
-      postMessage({ gen: d.gen, y0: y0, y1: y1, buf: out, iters: iters, skipped: skipped, wasm: usedWasm, simd: !!f2 }, [out.buffer]);
+      postMessage({ gen: d.gen, y0: y0, y1: y1, buf: out, iters: iters, skipped: skipped, wasm: usedWasm, simd: !!f2,
+        S: smp ? smp.S : null, D: smp ? smp.D : null }, [out.buffer]);
     };
   `;
 
@@ -1256,6 +1279,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   let critRef = null;
   let mainRef = null, refHint = null, fixRound = 0, glitchCount = 0, lastRef = null;
   let anim = null, doneScale = 0;
+  let passSamples = new Map();   // grid values of the strips of the current pass, by first row (see enqueuePass)
   let lastDone = null;   // the last finished full-quality picture: reused after a pan or a new iteration limit
   let effSpeed = 0, renderEma = 0;
   let useWasm = typeof WebAssembly === 'object', wasmUsed = false;
@@ -1667,7 +1691,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const strips = [];
     for (let y = 0; y < H; y += rows) strips.push([y, Math.min(H, y + rows)]);
     strips.sort((a, b) => Math.abs(a[0] + rows / 2 - H / 2) - Math.abs(b[0] + rows / 2 - H / 2));
-    queue = strips.map(([y0, y1]) => ({ ...renderParams, gen, W, H, y0, y1, grid: ps.grid, tol: ps.tol }));
+    // the grid points of the previous pass of this picture are not computed again (see strip)
+    const before = passIdx > 0 && passes[passIdx - 1].grid === 4 && !passes[passIdx - 1].reuse ? passes[passIdx - 1] : null;
+    const next = passes[passIdx + 1];
+    const prevS = passSamples;
+    passSamples = new Map();
+    queue = strips.map(([y0, y1]) => {
+      const job = { ...renderParams, gen, W, H, y0, y1, grid: ps.grid, tol: ps.tol };
+      if (before && ps.grid === 4) { const sm = prevS.get(y0); if (sm) { job.S = sm.S; if (sm.D) job.D = sm.D; } }
+      else if (before && ps.grid === 1) job.prev = vals.slice(y0 * W, y1 * W);
+      if (ps.grid === 4 && ps.tol === Infinity && next && next.grid === 4 && next.tol !== Infinity) job.keepDE = true;
+      return job;
+    });
     outstanding = queue.length;
     pump();
   }
@@ -1687,6 +1722,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       statIters += d.iters || 0; statSkip += d.skipped || 0;
       wasmUsed = !!d.wasm; simdUsed = !!d.simd;
       vals.set(d.buf, d.y0 * W);
+      if (d.S && phase === 'pass') passSamples.set(d.y0, { S: d.S, D: d.D });
       colorRows(d.y0, d.y1);
       outstanding--;
       if (phase === 'pass') doneStrips++;
