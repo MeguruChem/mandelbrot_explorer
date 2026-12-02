@@ -1323,6 +1323,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   // Iteration limit. The rule of thumb grows with depth; when automatic adjustment is on, the
   // limit measured on the last picture (autoIter) replaces it. Floors from the destination always apply.
   let useAutoIter = true, autoIter = 0, autoReruns = 0, autoRerunPending = false;
+  // Limit learnt from the reference orbit (see useRef): { n, L } = at least n iterations from
+  // depth L - 1 down to L + 30 (escape times only grow deeper along a path). probeL: the depth
+  // (whole decades) already probed with a longer reference; refBoost: length factor for the next one.
+  let refFloor = null, probeL = NaN, refBoost = 1;
+  const refFloorAt = (L) => refFloor && L >= refFloor.L - 1 && L <= refFloor.L + 30 ? refFloor.n : 0;
   // L = log10(zoom)
   function iterRule(L0) {
     const L = Math.max(0, L0);
@@ -1342,7 +1347,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         break;
       }
     }
-    return { formula: 120 + 60 * Math.pow(Math.min(L, 105), 1.6), floor: Math.max(iterFloor, powRule, tab) };
+    return { formula: 120 + 60 * Math.pow(Math.min(L, 105), 1.6), floor: Math.max(iterFloor, powRule, tab, refFloorAt(L) / iterMult) };
   }
   function maxIterFor(L) {
     const r = iterRule(L);
@@ -1421,7 +1426,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     view.cx = view.cy = 0;
     target = null; refHint = null; mainRef = null; critRef = null; limitHit = false;
     baseView = null; doneScale = 0; iterFloor = 0; iterPow = 0; iterTable = null; renderEma = 0;
-    autoIter = 0; lastDone = null;
+    autoIter = 0; lastDone = null; refFloor = null; probeL = NaN; refBoost = 1;
     stopExp(false);
     setAnchorD();
     requestRender(0);
@@ -1604,13 +1609,15 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     }
     phase = 'ref';
     let atDive = false;
-    if (dive) { const o = diveOffset(); if (Math.abs(o.cx) < W * view.scale && Math.abs(o.cy) < H * view.scale) { refHint = o; atDive = true; } }
+    if (dive && refBoost === 1) { const o = diveOffset(); if (Math.abs(o.cx) < W * view.scale && Math.abs(o.cy) < H * view.scale) { refHint = o; atDive = true; } }
     const h = refHint && Math.abs(refHint.cx) < W * view.scale && Math.abs(refHint.cy) < H * view.scale ? refHint : { cx: 0, cy: 0 };
     const myGen = gen, cb = (nr) => {
       mainRef = nr;
       if (myGen === gen) useRef(nr, refOffset(nr));
     };
-    const maxRef = Math.ceil(renderParams.maxIter * 1.5);
+    // a probe (see finishRender) asks for a longer orbit once, up to 6 million iterations
+    const maxRef = Math.ceil(renderParams.maxIter * 1.5 * (refBoost > 1 ? Math.min(refBoost, Math.max(1, 4e6 / renderParams.maxIter)) : 1));
+    refBoost = 1;
     if (atDive && h === refHint) {
       // exactly at the dive's destination (not anchor + a double offset): at a minibrot's centre
       // the orbit then returns to 0 and one period serves as the whole reference
@@ -1620,6 +1627,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     } else requestRef(h.cx, h.cy, maxRef, 'main', cb, wrapLog());
   }
   function useRef(r, o) {
+    // A reference that escaped shows how long the pixels around it take. Along a deep path that
+    // count jumps by about one period at each embedded Julia set; if it is past the limit, the whole
+    // view is cut off and reads as black, so the limit is raised to cover it (with a margin).
+    if (r.escaped) {
+      const need = Math.ceil((r.len - 1) * 1.25);
+      if (need > renderParams.maxIter) {
+        refFloor = { n: need, L: zoomL() };
+        renderParams.maxIter = need;
+        // a reused picture keeps its old "no escape" pixels: with the higher limit they are unknown
+        if (passes[0] && passes[0].reuse) for (let i = 0; i < vals.length; i++) if (vals[i] === -1) vals[i] = -3;
+      }
+    }
     renderParams.refId = r.id;
     renderParams.ox = renderParams.cx - o.x;
     renderParams.oy = renderParams.cy - o.y;
@@ -1754,6 +1773,25 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (autozoom && !dive) retarget();
     if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
     if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; autoRerunPending = true; requestRender(0); }
+    else probeBlack();
+  }
+  // An (almost) all-black picture says nothing about the limit: it may be the inside of the set, or
+  // a limit below every escape time on screen. A reference 4 times longer, placed on a pixel a
+  // quarter of the screen away from the centre, settles it at the cost of one orbit: if it escapes,
+  // useRef raises the limit to match and the view is drawn again; if not, the view really is inside.
+  // (The reference itself is no guide: at a dive's destination, a minibrot's nucleus, it never
+  // escapes while the pixels around it do.) Once per decade of depth.
+  function probeBlack() {
+    const r = lastRef;
+    if (!renderParams.pert || !r || r.escaped || r.id !== renderParams.refId) return;
+    const Ld = Math.floor(zoomL());
+    if (probeL === Ld) return;
+    let all = 0, black = 0;
+    for (let i = 0; i < vals.length; i += 7) { all++; if (vals[i] === -1) black++; }
+    if (black < all * 0.95) return;
+    probeL = Ld; refBoost = 4; mainRef = null;
+    refHint = { cx: view.cx + 0.25 * W * view.scale, cy: view.cy + 0.25 * H * view.scale };
+    requestRender(0);
   }
   // Best next reference: the deepest pixel near the centre (an interior pixel if any,
   // since its orbit never escapes).
