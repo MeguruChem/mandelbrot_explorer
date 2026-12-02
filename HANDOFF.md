@@ -14,7 +14,7 @@
 
 | ページ | URL | 版 |
 |---|---|---|
-| マンデルブロ・エクスプローラー | https://claude.ai/artifact/4bhSBNyTiaxZ18gMQCXkhh | Version 25 |
+| マンデルブロ・エクスプローラー | https://claude.ai/artifact/4bhSBNyTiaxZ18gMQCXkhh | Version 26 |
 | マンデルバルブ | https://claude.ai/artifact/QetBZ55LQABLnsYhF9ehfv | — |
 
 - どちらも非公開です（持ち主のみ閲覧可）。
@@ -29,7 +29,7 @@
 | 項目 | 内容 |
 |---|---|
 | GitHub | `MeguruChem/mandelbrot_explorer` |
-| main | PR #1（MIT ライセンス）と PR #2（`perf-expmap-pan-autoiter`）をマージ済み（`875d66c`）。アーティファクト v22 と本文が一致（v23〜v25 は作業ブランチの内容） |
+| main | PR #1（MIT ライセンス）と PR #2（`perf-expmap-pan-autoiter`）をマージ済み（`875d66c`）。アーティファクト v22 と本文が一致（v23〜v26 は作業ブランチの内容） |
 | 作業ブランチ | セッションごとに指定されたブランチ（main から作成）で作業し、push する |
 
 | パス | 中身 |
@@ -42,7 +42,7 @@
 
 ### アーティファクト本文と repo ファイルの変換
 
-repo ファイルからアーティファクト本文を取り出すには、先頭 12 行と末尾 3 行（空行、`</body>`、`</html>`）を除きます。v25 で一致を確認済みです。
+repo ファイルからアーティファクト本文を取り出すには、先頭 12 行と末尾 3 行（空行、`</body>`、`</html>`）を除きます。v26 で一致を確認済みです。
 
 ```bash
 sed -n '13,$p' mandelbrot/index.html | head -n -3 > <scratchpad>/mandelbrot.html
