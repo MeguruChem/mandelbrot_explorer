@@ -41,6 +41,52 @@ export function row(kind: i32, julia: i32, cx: f64, s: f64, p0: f64, step: f64, 
   for (let i = 0; i < n; i++) store<f32>(out + (<usize>i << 2), <f32>pt(kind, julia != 0, cx + (p0 + <f64>i * step) * s, y, maxIter, jr, ji));
 }
 
+// ===================== Perturbation =====================
+// Reference orbit in memory, 4 doubles per step m: X, Y, R = X^2 - Y^2, Q = X Y (R and Q rounded
+// from the exact big-number values: from the doubles X, Y, R would lose its leading digits where
+// X ~ +-Y, and the signs below need it). A pixel is z = Z_m + eps, c = C + delta, and
+//   x part of z^2:  (X + ex)^2 - (Y + ey)^2 = R + D,   D = (2X + ex) ex - (2Y + ey) ey
+//   xy:             (X + ex)(Y + ey)       = Q + E,   E = X ey + ex Y + ex ey
+// The absolute values are taken exactly on the difference: |c + d| - |c| = diffabs(c, d), which
+// never subtracts two large numbers (Kalles Fraktaler's approach).
+// When |z| < |eps| the pixel continues from the start of the reference (z itself as eps, m = 0:
+// every orbit starts at 0); when the reference runs out first the pixel returns -2 (glitch).
+// @ts-ignore
+@inline function diffabs(c: f64, d: f64): f64 {
+  const cd = c + d;
+  if (c >= 0) return cd >= 0 ? d : -(2 * c + d);
+  return cd > 0 ? 2 * c + d : -d;
+}
+let pZ: usize = 0, pLen: i32 = 0;
+export function setRef(zp: usize, len: i32): void { pZ = zp; pLen = len; }
+
+function ptP(kind: i32, da: f64, db: f64, maxIter: i32): f64 {
+  const zp = pZ, len = pLen;
+  let ex: f64 = 0, ey: f64 = 0, m: i32 = 0, n: i32 = 0;
+  for (; n < maxIter; n++) {
+    const a = zp + (<usize>m << 5);
+    const X = load<f64>(a), Y = load<f64>(a, 8), R = load<f64>(a, 16), Q = load<f64>(a, 24);
+    const D = (2 * X + ex) * ex - (2 * Y + ey) * ey;
+    const E = X * ey + ex * Y + ex * ey;
+    let nx: f64, ny: f64;
+    if (kind == 0) { nx = D + da; ny = 2 * diffabs(Q, E) + db; }
+    else if (kind == 1) { nx = diffabs(R, D) + da; ny = 2 * E + db; }
+    else { nx = diffabs(R, D) + da; ny = 2 * diffabs(Q, E) + db; }
+    ex = nx; ey = ny; m++;
+    const b = zp + (<usize>m << 5);
+    const zx = load<f64>(b) + ex, zy = load<f64>(b, 8) + ey, mag = zx * zx + zy * zy;
+    if (mag > 1e6) { statIters += <f64>n; return smooth(<f64>(n + 1), mag); }
+    if (mag < ex * ex + ey * ey) { ex = zx; ey = zy; m = 0; }
+    else if (m >= len - 1) { statIters += <f64>n; return -2; }
+  }
+  statIters += <f64>n;
+  return -1;
+}
+// n pixels of a row against the reference: delta = ((p0 + i step) s + ox, db)
+export function rowP(kind: i32, s: f64, p0: f64, step: f64, ox: f64, db: f64, n: i32, maxIter: i32, out: usize): void {
+  for (let i = 0; i < n; i++) store<f32>(out + (<usize>i << 2), <f32>ptP(kind, (p0 + <f64>i * step) * s + ox, db, maxIter));
+}
+
 // ===================== SIMD: two pixels in lockstep =====================
 // A pixel that is done (escaped or caught in a cycle) keeps its last values (bitselect) while the
 // other runs on; the pair stops when both are done.
