@@ -1908,6 +1908,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
      row, angle -> column), done on the GPU each frame. Rows are computed ahead of the camera into
      a ring buffer (2N rows); the zoom speed follows how fast rows arrive, so it never stalls. */
   let exp = null, expSeq = 0, expGL = null, expGLFailed = false, useExpMap = true, skipPreview = false;
+  const EXP_STD_L = 260;   // standard / exact quality: the map is used down to this depth (log10)
   const cornerR = (s) => 0.5 * Math.hypot(W, H) * s * 1.02;
   // exp.lnR0 is the absolute ln of the outermost ring; r here is in the view's units (2^G)
   const expRowFor = (r) => (exp.lnR0 - Math.log(r) - G * Math.LN2) / exp.delta;
@@ -2130,6 +2131,12 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
   // one frame of a dive drawn from the map
   function expStep(dt) {
+    // Past ~1e260 the map's rows cost far more than the normal renderer's coarse frames: with the
+    // standard and exact qualities (2048 samples per ring) the 1e687 dive took 1.7 times as long
+    // (2106 s against 1213 s, 3 workers at the top speed). There the dive goes on with the normal
+    // renderer; the lite quality (512 samples per ring, the phone default) keeps the map to the end
+    // at no extra time, so the picture stays sharp all the way.
+    if (quality !== 'lite' && (G !== 0 || zoomL() > EXP_STD_L)) { stopExp(true); dive.noExp = true; return; }
     target = diveOffset();
     if (!exp || !exp.active) {
       // first bring C to the exact centre (after looking around while paused), then start the map
@@ -2585,7 +2592,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     iterPow = d.iterPow || 0;
     markDive(i);
     diveNote.textContent = endL === Infinity
-      ? `「${d.name}」へ潜っています。終点はなく、上限（約10⁷⁰⁰倍）まで進みます。`
+      ? `「${d.name}」へ潜っています。終点はなく、上限（約10⁷⁰⁰倍）まで進みます。` + (quality === 'lite' ? '' : `約10²⁶⁰倍から先は指数マップをやめて通常の描画で潜ります（軽量の品質では最後まで指数マップで潜ります）。`)
       : `「${d.name}」へ潜っています。×${fmtL(endL, 1)} で止まります。速さのスライダーで加速できます。`;
     setAuto(true);
   }
