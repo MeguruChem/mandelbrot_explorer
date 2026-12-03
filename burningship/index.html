@@ -337,9 +337,15 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         <select id="palette"></select>
       </div>
       <div class="field">
-        <label for="density">色の密度 <output id="densityOut"></output></label>
+        <label for="density"><span id="densLabel">色の密度</span> <output id="densityOut"></output></label>
         <input type="range" id="density" min="-4" max="1" step="0.05" value="-1.6">
       </div>
+      <label class="check" for="autoDens">
+        <input type="checkbox" id="autoDens" checked>
+        <span>色の密度を自動で合わせる
+          <small>描くたびに、隣り合うピクセルの値の差と画面全体の値の幅を測って、砂嵐にも一色にもならない密度にします。ツアーやダイブの途中では、少しずつ追いかけます。</small>
+        </span>
+      </label>
     </div>
   </aside>
 
@@ -1187,6 +1193,45 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     bctx.putImageData(im, 0, y0);
     baseVersion++;
   }
+
+  /* ================= Automatic colour density =================
+     The colour is sqrt(nu) * density taken cyclically along the palette. How much density a view needs
+     varies by orders of magnitude with the place, so it can be set from the picture (as in the
+     Mandelbrot explorer): the per-pixel change of sqrt(nu) for the steepest 10% of neighbouring pixel
+     pairs (per CSS pixel) and the spread of sqrt(nu) over the screen (2nd..98th percentile). The density
+     is the smaller of 0.25 colour cycles per pixel on that steep 10% (more turns into "sand") and
+     4 cycles over the spread. The slider then multiplies it (its default position = x1). */
+  const DENS_SLIDER0 = -1.6, DENS_STEEP = 0.25, DENS_CYCLES = 4;
+  let autoDens = store.get('autoDens') !== '0', densAuto = 0;
+  const densMult = () => Math.pow(10, (+$('density').value - DENS_SLIDER0) / 2);
+  function densityFor(steps, ts) {
+    if (ts.length < 200 || steps.length < 100) return 0;
+    steps.sort((a, b) => a - b); ts.sort((a, b) => a - b);
+    const q = (a, f) => a[Math.min(a.length - 1, Math.floor(f * a.length))];
+    const steep = q(steps, 0.9), spread = q(ts, 0.98) - q(ts, 0.02);
+    const d = Math.min(steep > 0 ? DENS_STEEP / steep : Infinity, spread > 0 ? DENS_CYCLES / spread : Infinity);
+    return isFinite(d) ? Math.min(1e4, Math.max(1e-4, d)) : 0;
+  }
+  function measurePicture() {
+    const D = Math.max(1, passes[passes.length - 1].grid || 1), steps = [], ts = [];
+    for (let y = 0; y < H; y += 3 * D) for (let x = 0; x + D < W; x += 3 * D) {
+      const a = vals[y * W + x], b = vals[y * W + x + D];
+      if (a >= 0) ts.push(Math.sqrt(a));
+      if (a >= 0 && b >= 0) steps.push(Math.abs(Math.sqrt(b) - Math.sqrt(a)) / D * DPR);
+    }
+    return densityFor(steps, ts);
+  }
+  const densityLabel = () => (autoDens ? `×${densMult().toFixed(2)}（${density.toPrecision(2)}）` : density.toFixed(3));
+  // move toward the measured density (k = 1 at once, smaller while zooming); true when it changed
+  function applyDensity(target, k) {
+    if (!autoDens || !target) return false;
+    densAuto = densAuto ? densAuto * Math.pow(target / densAuto, k) : target;
+    const d = densAuto * densMult();
+    if (Math.abs(Math.log(d / density)) < 0.02) return false;
+    density = d;
+    $('densityOut').textContent = densityLabel();
+    return true;
+  }
   function finishRender() {
     phase = 'idle';
     renderBusy = false;
@@ -1197,6 +1242,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     computeRefHint();
     if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
     if (autozoom && !dive && mode === 'tour') retarget();
+    // colour density from the picture: at once for a still picture, gradually while zooming
+    if (applyDensity(measurePicture(), renderParams.quick ? 0.4 : 1) && !renderParams.quick) colorRows(0, H);
     if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; requestRender(0); }
     else autoReruns = 0;
   }
@@ -1669,7 +1716,19 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
   palSel.addEventListener('change', () => { lut = buildLUT(PALETTES[+palSel.value]); store.set('palette', palSel.value); paintSwatch(); recolor(); });
   const dens = $('density');
-  function syncDensity() { density = Math.pow(10, +dens.value / 2); $('densityOut').textContent = density.toFixed(3); }
+  // manual: the slider is the density; automatic: it multiplies the measured density (default = x1)
+  function syncDensity() {
+    density = autoDens && densAuto ? densAuto * densMult() : Math.pow(10, +dens.value / 2);
+    $('densityOut').textContent = densityLabel();
+    $('densLabel').textContent = autoDens ? '色の密度（自動に対する倍率）' : '色の密度';
+  }
+  $('autoDens').checked = autoDens;
+  $('autoDens').addEventListener('change', (e) => {
+    autoDens = e.target.checked;
+    store.set('autoDens', autoDens ? '1' : '0');
+    if (autoDens && !densAuto && vals.length > 1) densAuto = measurePicture();
+    syncDensity(); recolor();
+  });
   dens.addEventListener('input', () => { syncDensity(); recolor(); });
   const it = $('iters');
   function syncIters() { iterMult = Math.pow(2, +it.value); $('itersOut').textContent = '×' + (iterMult < 1 ? iterMult.toFixed(2) : iterMult.toFixed(iterMult % 1 ? 2 : 0)); }
