@@ -3,7 +3,7 @@
 // page's own reference-orbit worker and pixel worker (perturbation, JS and WASM) on a grid of
 // pixels and compares them with z iterated directly in BigInt fixed point (no approximation).
 //
-//   node tools/verify/abs-check.js <coords> [--size 40x28] [--max-iter N] [--pixels N] [--page file]
+//   node tools/verify/abs-check.js <coords> [--size 40x28] [--max-iter N] [--pixels N] [--no-bla] [--page file]
 //
 //   coords   a file as the page's 「現在地を書き出す」 writes it: kind (ship / celtic / buffalo),
 //            real part, imaginary part, zoom (e.g. 1.0e+118)
@@ -11,14 +11,16 @@
 // The Burning Ship family has regions where a pixel's value changes completely when c moves by a
 // tiny fraction of the pixel (the speckled areas): there no method gives a meaningful value, and
 // different correct computations disagree. A pixel is compared only when its exact value at c and at
-// c + 1e-6 pixel agree to 1e-3 ("stable"); the others are counted as sub-pixel noise.
+// c + 1e-6 pixel (--shift) agree to 1e-3 ("stable"); the others are counted as sub-pixel noise.
+// With BLA, values may differ within about 1e-5 pixel of the boundary (its relative error 2^-24
+// of the deviation acts like moving c by that much): use --shift 1e-4 to leave those out.
 // Expected: perturbation = exact to about 1e-11 on every stable pixel; JS = WASM on every pixel.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const { ROOT, parseArgs, log10Of } = require('./lib/common');
 
-const a = parseArgs(process.argv.slice(2));
+const a = parseArgs(process.argv.slice(2), ['no-bla']);
 if (!a._[0]) { console.error('usage: abs-check.js <coords> [--size 40x28] [--max-iter N] [--pixels N]'); process.exit(2); }
 const lines = fs.readFileSync(a._[0], 'utf8').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 const KINDS = ['ship', 'celtic', 'buffalo'];
@@ -27,7 +29,7 @@ if (kind < 0) throw new Error(`${a._[0]}: the first line must be ship, celtic or
 const [re, im, zoom] = lines.slice(1);
 const L = log10Of(zoom);
 const [W, H] = (a.size || '40x28').split('x').map(Number);
-const maxIter = +(a['max-iter'] || 30000), npx = +(a.pixels || 40);
+const maxIter = +(a['max-iter'] || 30000), npx = +(a.pixels || 40), shift = +(a.shift || 1e-6);
 const P = Math.ceil(L * 3.33) + 300, s = 3 / (H * Math.pow(10, L)), flip = kind === 1 ? 1 : -1;
 
 // the page's workers
@@ -73,25 +75,28 @@ won({ data: { type: 'orbit', slot: 'main', id: 1, Z: rout.Z, len: rout.len } });
 const frame = (wasm) => {
   const v = new Float32Array(W * H);
   for (let y0 = 0; y0 < H; y0 += 16) {
-    won({ data: { gen: 1, kind, julia: false, flip: flip < 0, pert: true, refId: 1, ox: 0, oy: 0, scale: s, maxIter, W, H, y0, y1: Math.min(H, y0 + 16), grid: 1, wasm, simd: false } });
+    won({ data: { gen: 1, kind, julia: false, flip: flip < 0, pert: true, refId: 1, ox: 0, oy: 0, scale: s, maxIter, W, H, y0, y1: Math.min(H, y0 + 16), grid: 1, wasm, simd: false,
+      bla: !a['no-bla'], cmax: Math.hypot(W / 2 * s, H / 2 * s) } });
     v.set(wout.buf, y0 * W);
+    v.iters = (v.iters || 0) + wout.iters; v.skipped = (v.skipped || 0) + wout.skipped; v.bla = wout.bla;
   }
   return v;
 };
 t0 = Date.now(); const js = frame(false); const tj = Date.now() - t0;
 t0 = Date.now(); const wa = frame(true); const tw = Date.now() - t0;
 let jw = 0; for (let i = 0; i < js.length; i++) if (js[i] !== wa[i]) jw++;
-console.log(`page kernels: JS ${tj} ms, WASM ${tw} ms; JS vs WASM: ${jw} of ${js.length} pixels differ`);
+console.log(`page kernels: JS ${tj} ms, WASM ${tw} ms; JS vs WASM: ${jw} of ${js.length} pixels differ; ` +
+  (a['no-bla'] ? 'BLA off' : wa.bla ? `BLA skipped ${(wa.skipped / wa.iters * 100).toFixed(1)}% of the iterations` : 'BLA not used (under 10% skippable for this reference)'));
 
 let stable = 0, noise = 0, worst = 0, bad = 0, glitch = 0;
 for (let j = 0; j < npx; j++) {
   const x = (j * 7 + 3) % W, y = (j * 5 + 2) % H, i = y * W + x;
   const da = (x + 0.5 - W / 2) * s, db = -flip * (y + 0.5 - H / 2) * s;
   const t = exact(cx + dblToFixed(da), cy + dblToFixed(db));
-  const t2 = exact(cx + dblToFixed(da + 1e-6 * s), cy + dblToFixed(db + 1e-6 * s));
+  const t2 = exact(cx + dblToFixed(da + shift * s), cy + dblToFixed(db + shift * s));
   if (Math.abs(t - t2) > 1e-3) { noise++; continue; }
   if (wa[i] === -2) { glitch++; continue; }
   const d = wa[i] < 0 || t < 0 ? (wa[i] === t ? 0 : Infinity) : Math.abs(wa[i] - t);
-  stable++; worst = Math.max(worst, d); if (d > 1e-3) bad++;
+  stable++; worst = Math.max(worst, d); if (d > 1e-3) { bad++; console.log(`  pixel ${x},${y}: page ${wa[i] === -1 ? 'no escape' : wa[i].toFixed(4)}, exact ${t === -1 ? 'no escape' : t.toFixed(4)}`); }
 }
 console.log(`exact comparison: ${stable} stable pixels, ${noise} sub-pixel noise${glitch ? `, ${glitch} reference ran out` : ''}; max |page - exact| ${worst.toExponential(2)}, > 1e-3: ${bad}`);

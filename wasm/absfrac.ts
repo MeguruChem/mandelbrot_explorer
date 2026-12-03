@@ -7,8 +7,9 @@
 // Values: smooth escape count n - log2(log2|z|) (escape at |z|^2 > 1e6), or -1 when the orbit
 // did not escape or returned exactly to an earlier point (Brent's cycle check: interior).
 export let statIters: f64 = 0;
+export let statSkip: f64 = 0;
 export function heapBase(): usize { return __heap_base; }
-export function resetStats(): void { statIters = 0; }
+export function resetStats(): void { statIters = 0; statSkip = 0; }
 
 // @ts-ignore
 @inline function smooth(n: f64, mag: f64): f64 {
@@ -85,6 +86,69 @@ function ptP(kind: i32, da: f64, db: f64, maxIter: i32): f64 {
 // n pixels of a row against the reference: delta = ((p0 + i step) s + ox, db)
 export function rowP(kind: i32, s: f64, p0: f64, step: f64, ox: f64, db: f64, n: i32, maxIter: i32, out: usize): void {
   for (let i = 0; i < n; i++) store<f32>(out + (<usize>i << 2), <f32>ptP(kind, (p0 + <f64>i * step) * s + ox, db, maxIter));
+}
+
+// ===================== BLA (2x2 real matrices) =====================
+// While the signs inside the absolute values do not change, a step is a polynomial map and
+//   eps' ~ A eps + B delta   (A, B real 2x2; level 0: A = Jacobian at Z_m, B = I)
+// valid while |eps| < R. Table (built by the worker, see buildBLA there): a header of u32 level
+// offsets at lvp + 4 l and entry counts at lvp + 4 (top + 1 + l); entries of 9 doubles
+// a11 a12 a21 a22 b11 b12 b21 b22 R. An entry of level l skips 2^l steps from m = idx 2^l + 1.
+// A merged entry is never valid further than the level below it starting at the same step, so the
+// search climbs from level 1 while entries stay valid.
+let bLvp: usize = 0, bTop: i32 = 0;
+export function setBLA(lvp: usize, top: i32): void { bLvp = lvp; bTop = top; }
+
+function ptB(kind: i32, da: f64, db: f64, maxIter: i32): f64 {
+  const zp = pZ, len = pLen, lvp = bLvp, top = bTop;
+  let ex: f64 = 0, ey: f64 = 0, m: i32 = 0, n: i32 = 0;
+  while (n < maxIter) {
+    let applied = false;
+    if (top >= 1 && m > 0) {
+      const e2 = ex * ex + ey * ey, mm = m - 1;
+      let lmax: i32 = mm == 0 ? top : <i32>ctz<u32>(<u32>mm);
+      if (lmax > top) lmax = top;
+      let best: i32 = 0, be: usize = 0;
+      for (let l: i32 = 1; l <= lmax; l++) {
+        const step = 1 << l;
+        if (m + step > len - 1 || n + step > maxIter) break;
+        const q = mm >> l;
+        if (<u32>q >= load<u32>(lvp + (<usize>(top + 1 + l) << 2))) break;
+        const e = <usize>load<u32>(lvp + (<usize>l << 2)) + <usize>q * 72;
+        const R = load<f64>(e, 64);
+        if (!(e2 < R * R)) break;
+        best = l; be = e;
+      }
+      if (best > 0) {
+        const nx = load<f64>(be) * ex + load<f64>(be, 8) * ey + load<f64>(be, 32) * da + load<f64>(be, 40) * db;
+        const ny = load<f64>(be, 16) * ex + load<f64>(be, 24) * ey + load<f64>(be, 48) * da + load<f64>(be, 56) * db;
+        const step = 1 << best;
+        ex = nx; ey = ny; m += step; n += step; statSkip += <f64>step;
+        applied = true;
+      }
+    }
+    if (!applied) {
+      const a = zp + (<usize>m << 5);
+      const X = load<f64>(a), Y = load<f64>(a, 8), R = load<f64>(a, 16), Q = load<f64>(a, 24);
+      const D = (2 * X + ex) * ex - (2 * Y + ey) * ey;
+      const E = X * ey + ex * Y + ex * ey;
+      let nx: f64, ny: f64;
+      if (kind == 0) { nx = D + da; ny = 2 * diffabs(Q, E) + db; }
+      else if (kind == 1) { nx = diffabs(R, D) + da; ny = 2 * E + db; }
+      else { nx = diffabs(R, D) + da; ny = 2 * diffabs(Q, E) + db; }
+      ex = nx; ey = ny; m++; n++;
+    }
+    const b = zp + (<usize>m << 5);
+    const zx = load<f64>(b) + ex, zy = load<f64>(b, 8) + ey, mag = zx * zx + zy * zy;
+    if (mag > 1e6) { statIters += <f64>n; return smooth(<f64>n, mag); }
+    if (mag < ex * ex + ey * ey) { ex = zx; ey = zy; m = 0; }
+    else if (m >= len - 1) { statIters += <f64>n; return -2; }
+  }
+  statIters += <f64>n;
+  return -1;
+}
+export function rowB(kind: i32, s: f64, p0: f64, step: f64, ox: f64, db: f64, n: i32, maxIter: i32, out: usize): void {
+  for (let i = 0; i < n; i++) store<f32>(out + (<usize>i << 2), <f32>ptB(kind, (p0 + <f64>i * step) * s + ox, db, maxIter));
 }
 
 // ===================== SIMD: two pixels in lockstep =====================
