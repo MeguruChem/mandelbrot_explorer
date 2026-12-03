@@ -1027,6 +1027,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     // while zooming: one coarse pass; when still: a preview every 4 pixels, then every pixel
     const qg = DPR >= 2 ? 3 : 2;
     passes = quick ? [{ grid: qg }] : [{ grid: 4 }, { grid: 1 }];
+    if (rowDone.length !== H) rowDone = new Uint8Array(H); else rowDone.fill(0);
     if (skipPreview && !quick && passes.length > 1) passes.shift();
     skipPreview = false;
     passIdx = 0; renderBusy = true; renderStart = performance.now();
@@ -1131,6 +1132,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       wasmUsed = !!d.wasm; simdUsed = !!d.simd;
       vals.set(d.buf, d.y0 * W);
       colorRows(d.y0, d.y1);
+      rowDone.fill(1, d.y0, d.y1);
       outstanding--;
       if (phase === 'pass') doneStrips++;
       if (outstanding === 0) {
@@ -1222,15 +1224,47 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     return densityFor(steps, ts);
   }
   const densityLabel = () => (autoDens ? `×${densMult().toFixed(2)}（${density.toPrecision(2)}）` : density.toFixed(3));
-  // move toward the measured density (k = 1 at once, smaller while zooming); true when it changed
-  function applyDensity(target, k) {
+  // The measured density becomes the goal; the shown density follows it continuously (in log, with
+  // time constant DENS_TAU, every animation frame), so a jump in the measurement is spread over about
+  // a second. Only the very first measurement is applied at once (true).
+  const DENS_TAU = 0.5;
+  function applyDensity(target) {
     if (!autoDens || !target) return false;
-    densAuto = densAuto ? densAuto * Math.pow(target / densAuto, k) : target;
-    const d = densAuto * densMult();
-    if (Math.abs(Math.log(d / density)) < 0.02) return false;
-    density = d;
+    const first = !densAuto;
+    densAuto = target;
+    if (!first) return false;
+    density = densAuto * densMult();
     $('densityOut').textContent = densityLabel();
     return true;
+  }
+  // rows of the picture being drawn that already hold this render's values (only those are
+  // recoloured while the density moves: the others still show the previous picture, scaled)
+  let rowDone = new Uint8Array(0), densPainted = 0, densPaintT = 0, densPaintMs = 0;
+  function repaintDoneRows() {
+    const t0 = performance.now();
+    for (let y = 0; y < H && y < rowDone.length;) {
+      if (!rowDone[y]) { y++; continue; }
+      let y1 = y;
+      while (y1 < H && rowDone[y1]) y1++;
+      colorRows(y, y1);
+      y = y1;
+    }
+    densPainted = density;
+    densPaintMs = performance.now() - t0;
+  }
+  function smoothDensity(dt, t) {
+    if (!autoDens || !densAuto) return;
+    const goal = densAuto * densMult(), e = Math.log(goal / density);
+    if (e !== 0) {
+      density = Math.abs(e) < 1e-3 ? goal : density * Math.exp(e * (1 - Math.exp(-dt / DENS_TAU)));
+      const lab = densityLabel(), o = $('densityOut');
+      if (o.textContent !== lab) o.textContent = lab;
+    }
+    // repaint the finished rows several times a second (less often when that is slow)
+    if (densPainted && Math.abs(Math.log(density / densPainted)) < 2e-3) return;
+    if (t - densPaintT < Math.max(50, 4 * densPaintMs)) return;
+    densPaintT = t;
+    repaintDoneRows();
   }
   function finishRender() {
     phase = 'idle';
@@ -1242,8 +1276,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     computeRefHint();
     if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
     if (autozoom && !dive && mode === 'tour') retarget();
-    // colour density from the picture: at once for a still picture, gradually while zooming
-    if (applyDensity(measurePicture(), renderParams.quick ? 0.4 : 1) && !renderParams.quick) colorRows(0, H);
+    // colour density from the picture: the new goal, followed smoothly by smoothDensity
+    rowDone.fill(1);
+    if (applyDensity(measurePicture())) { colorRows(0, H); densPainted = density; }
     if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; requestRender(0); }
     else autoReruns = 0;
   }
@@ -1394,6 +1429,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     // a new view starts a new picture at once (the old one's jobs are dropped by gen); while zooming
     // automatically, dirty is only set between pictures (see above)
     if (dirty && W) { dirty = false; startRender(); }
+    smoothDensity(dt, t);
 
     const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
     const throttled = powerSave && t - lastDrawT < 30;

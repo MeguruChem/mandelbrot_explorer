@@ -1606,6 +1606,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (skipPreview && !quick && passes.length > 1) passes.shift();
     skipPreview = false;
     renderParams.dens = density;
+    if (rowDone.length !== H) rowDone = new Uint8Array(H); else rowDone.fill(0);
     passIdx = 0;
     renderBusy = true;
     renderStart = performance.now();
@@ -1757,6 +1758,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       vals.set(d.buf, d.y0 * W);
       if (d.S && phase === 'pass') passSamples.set(d.y0, { S: d.S, D: d.D });
       colorRows(d.y0, d.y1);
+      rowDone.fill(1, d.y0, d.y1);
       outstanding--;
       if (phase === 'pass') doneStrips++;
       if (outstanding === 0) {
@@ -1881,18 +1883,52 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     }
     return densityFor(steps, ts);
   }
-  // move toward the measured density (k = 1 at once, smaller while zooming); true when it changed
-  function applyDensity(target, k) {
+  // The measured density becomes the goal; the shown density follows it continuously (in log, with
+  // time constant DENS_TAU, every animation frame), so a jump d in the measurement is spread over about
+  // a second instead of landing at once. Only the very first measurement is applied at once (true).
+  const DENS_TAU = 0.5;
+  function applyDensity(target) {
     if (!autoDens || !target) return false;
-    densAuto = densAuto ? densAuto * Math.pow(target / densAuto, k) : target;
-    const d = densAuto * densMult();
-    if (Math.abs(Math.log(d / density)) < 0.02) return false;
-    density = d;
+    const first = !densAuto;
+    densAuto = target;
+    if (!first) return false;
+    density = densAuto * densMult();
     $('densityOut').textContent = densityLabel();
     return true;
   }
   const densityLabel = () => (autoDens ? `×${densMult().toFixed(2)}（${density.toPrecision(2)}）` : density.toFixed(3));
-  let expDensT = 0, expDensDrawn = 0;
+  let expDensT = 0;
+  // rows of the picture being drawn that already hold this render's values (only those are
+  // recoloured while the density moves: the others still show the previous picture, scaled)
+  let rowDone = new Uint8Array(0), densPainted = 0, densPaintT = 0, densPaintMs = 0;
+  function repaintDoneRows() {
+    const t0 = performance.now();
+    for (let y = 0; y < H && y < rowDone.length;) {
+      if (!rowDone[y]) { y++; continue; }
+      let y1 = y;
+      while (y1 < H && rowDone[y1]) y1++;
+      colorRows(y, y1);
+      y = y1;
+    }
+    densPainted = density;
+    densPaintMs = performance.now() - t0;
+  }
+  function smoothDensity(dt, t) {
+    if (!autoDens || !densAuto) return;
+    const goal = densAuto * densMult(), e = Math.log(goal / density);
+    if (e !== 0) {
+      density = Math.abs(e) < 1e-3 ? goal : density * Math.exp(e * (1 - Math.exp(-dt / DENS_TAU)));
+      const lab = densityLabel(), o = $('densityOut');
+      if (o.textContent !== lab) o.textContent = lab;
+    }
+    // the dive's map is coloured by the GPU each frame (density is part of the frame signature)
+    if (exp && exp.active) return;
+    // the 2D picture: repaint the finished rows several times a second (less often when that is slow)
+    if (densPainted && Math.abs(Math.log(density / densPainted)) < 2e-3) return;
+    if (t - densPaintT < Math.max(50, 4 * densPaintMs)) return;
+    densPaintT = t;
+    repaintDoneRows();
+  }
   function finishRender() {
     phase = 'idle';
     renderBusy = false;
@@ -1904,8 +1940,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     computeRefHint();
     if (autozoom && !dive) retarget();
     if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
-    // colour density from the picture: at once for a still picture, gradually while zooming
-    if (applyDensity(measurePicture(), renderParams.quick ? 0.4 : 1) && !renderParams.quick) colorRows(0, H);
+    // colour density from the picture: the new goal, followed smoothly by smoothDensity
+    rowDone.fill(1);
+    if (applyDensity(measurePicture())) { colorRows(0, H); densPainted = density; }
     if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; autoRerunPending = true; requestRender(0); }
     else probeBlack();
   }
@@ -1941,7 +1978,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (bx >= 0) refHint = { cx: baseView.cx + (bx + 0.5 - W / 2) * baseView.scale, cy: baseView.cy - (by + 0.5 - H / 2) * baseView.scale };
   }
   function recolor() {
-    if (exp && exp.active) { expRecolor(); return; }
+    if (exp && exp.active) { baseVersion++; return; }   // the map is coloured by its shader
     if (renderBusy || !baseView) { requestRender(0); return; }
     if (baseView.cx === view.cx && baseView.cy === view.cy && baseView.scale === view.scale) colorRows(0, H);
     else requestRender(0);
@@ -1997,7 +2034,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
      square. Every view centred on C at any zoom is a resampling of this strip (screen radius ->
      row, angle -> column), done on the GPU each frame. Rows are computed ahead of the camera into
      a ring buffer (2N rows); the zoom speed follows how fast rows arrive, so it never stalls. */
-  let expRecolorT = 0;
   let exp = null, expSeq = 0, expGL = null, expGLFailed = false, useExpMap = true, skipPreview = false;
   const EXP_STD_L = 260;   // standard / exact quality: the map is used down to this depth (log10)
   const cornerR = (s) => 0.5 * Math.hypot(W, H) * s * 1.02;
@@ -2016,14 +2052,29 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const gl = c.getContext('webgl', { preserveDrawingBuffer: true, antialias: false, alpha: false });
       if (!gl) throw new Error('no webgl');
       const vs = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }';
+      // The map holds values, not colours: each texel is sqrt(nu) as 32-bit fixed point (16 fraction
+      // bits, big-endian in RGBA; all 255 = inside). The colour is made here, so a change of density
+      // or palette costs nothing but the next frame. sqrt(nu) * density is taken byte by byte with
+      // multipliers whose integer parts are dropped on the CPU (uM), which keeps the palette phase
+      // exact in float32 even when sqrt(nu) is in the thousands. The four nearest samples are
+      // coloured and blended (as linear filtering of a colour map did).
       const fs = `precision highp float;
-        uniform sampler2D uMap; uniform vec2 uRes; uniform float uA, uInvDelta, uHT;
+        uniform sampler2D uMap, uLut; uniform vec2 uRes, uSize; uniform float uA, uInvDelta;
+        uniform vec4 uM; uniform vec3 uIn;
+        vec3 col(vec2 ij) {
+          vec4 e = floor(texture2D(uMap, (ij + 0.5) / uSize) * 255.0 + 0.5);   // REPEAT wraps angle and ring buffer
+          if (e.r + e.g + e.b + e.a > 1019.5) return uIn;
+          float ph = fract(dot(e, uM));
+          return texture2D(uLut, vec2((floor(ph * 2048.0) + 0.5) / 2048.0, 0.5)).rgb;
+        }
         void main() {
           vec2 p = gl_FragCoord.xy - 0.5 * uRes;          // pixels from the centre, y up = +Im
           float rp = max(length(p), 0.35);
-          float t = atan(p.y, p.x) / 6.28318530718;        // column (REPEAT wraps the angle)
-          float row = uA - log(rp) * uInvDelta;            // row = (ln R0 - ln(rp * scale)) / delta
-          gl_FragColor = texture2D(uMap, vec2(t, row / uHT));   // REPEAT also wraps the ring buffer
+          // column from the angle, row = (ln R0 - ln(rp * scale)) / delta; texel centres at +0.5
+          vec2 q = vec2(atan(p.y, p.x) / 6.28318530718 * uSize.x, uA - log(rp) * uInvDelta) - 0.5;
+          vec2 i0 = floor(q), f = q - i0;
+          vec3 c = mix(mix(col(i0), col(i0 + vec2(1.0, 0.0)), f.x), mix(col(i0 + vec2(0.0, 1.0)), col(i0 + vec2(1.0, 1.0)), f.x), f.y);
+          gl_FragColor = vec4(c, 1.0);
         }`;
       const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
       const prog = gl.createProgram();
@@ -2040,12 +2091,21 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      // the palette, LUT_N x 1, on unit 1
+      const lutTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, lutTex);
+      for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
       const U = {};
-      for (const n of ['uMap', 'uRes', 'uA', 'uInvDelta', 'uHT']) U[n] = gl.getUniformLocation(prog, n);
+      for (const n of ['uMap', 'uLut', 'uRes', 'uSize', 'uA', 'uInvDelta', 'uM', 'uIn']) U[n] = gl.getUniformLocation(prog, n);
       gl.uniform1i(U.uMap, 0);
-      expGL = { gl, canvas: c, U, texN: 0, texH: 0 };
+      gl.uniform1i(U.uLut, 1);
+      gl.uniform3f(U.uIn, INSIDE[0] / 255, INSIDE[1] / 255, INSIDE[2] / 255);
+      expGL = { gl, canvas: c, U, texN: 0, texH: 0, tex, lutTex, lutOf: null };
       return expGL;
     } catch (err) {
       expGLFailed = true;
@@ -2161,18 +2221,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       exp.sched += rows;
     }
   }
-  function colorizeRing(ring) {
+  // a ring as the shader reads it: sqrt(nu) in 32-bit fixed point (16 fraction bits), 0xFFFFFFFF inside
+  function encodeRing(ring) {
     const N = exp.N, st = exp.store, out = exp.rgba;
     for (let k = 0, i = ring * N, o = ring * N * 4; k < N; k++, i++, o += 4) {
       const v = st[i];
-      if (v < 0) { out[o] = INSIDE[0]; out[o + 1] = INSIDE[1]; out[o + 2] = INSIDE[2]; }
-      else {
-        let t = Math.sqrt(v) * density;
-        t -= Math.floor(t);
-        const j = ((t * LUT_N) | 0) * 3;
-        out[o] = lut[j]; out[o + 1] = lut[j + 1]; out[o + 2] = lut[j + 2];
-      }
-      out[o + 3] = 255;
+      const V = v < 0 ? 0xFFFFFFFF : Math.min(0xFFFFFFFE, Math.floor(Math.sqrt(v) * 65536));
+      out[o] = V >>> 24; out[o + 1] = (V >>> 16) & 255; out[o + 2] = (V >>> 8) & 255; out[o + 3] = V & 255;
     }
   }
   function uploadRings(ring0, n) {
@@ -2190,7 +2245,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const row = d.row0 + j, ring = row % HT;
       const src = d.buf.subarray(j * N, (j + 1) * N);
       for (let k = 0; k < N; k++) exp.store[ring * N + k] = src[k] === -2 ? -1 : src[k];
-      colorizeRing(ring);
+      encodeRing(ring);
       exp.got[ring] = row;
     }
     uploadRings(d.row0 % HT, d.rows);
@@ -2204,11 +2259,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       exp.t0 = now; exp.rowsSince = 0;
     }
   }
-  function expRecolor() {
-    for (let ring = 0; ring < exp.HT; ring++) if (exp.got[ring] >= 0) colorizeRing(ring);
-    uploadRings(0, exp.HT);
-    baseVersion++;
-  }
   function drawExp() {
     const g = expGL, gl = g.gl;
     if (g.canvas.width !== W || g.canvas.height !== H) { g.canvas.width = W; g.canvas.height = H; }
@@ -2217,7 +2267,17 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     gl.uniform2f(g.U.uRes, W, H);
     gl.uniform1f(g.U.uA, A - exp.HT * Math.floor(A / exp.HT));   // keep float32 small; REPEAT does the rest
     gl.uniform1f(g.U.uInvDelta, 1 / exp.delta);
-    gl.uniform1f(g.U.uHT, exp.HT);
+    gl.uniform2f(g.U.uSize, exp.N, exp.HT);
+    // palette phase of the fixed-point value R G B A (R * 2^8 + G + B / 2^8 + A / 2^16 = sqrt(nu)):
+    // the integer part of each byte's multiplier never matters, so it is dropped here in double
+    const fr = (x) => x - Math.floor(x);
+    gl.uniform4f(g.U.uM, fr(256 * density), fr(density), fr(density / 256), density / 65536);
+    if (g.lutOf !== lut) {
+      g.lutOf = lut;
+      gl.activeTexture(gl.TEXTURE1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, LUT_N, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, lut);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   // one frame of a dive drawn from the map
@@ -2261,15 +2321,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const goal = Math.min(speed, cap) * brake;
     effSpeed += (goal - effSpeed) * (1 - Math.exp(-dt / (goal < effSpeed ? 0.6 : 1.5)));
     view.scale *= Math.pow(2, -dt * effSpeed);
-    // colour density from the rings on screen (twice a second); the whole map is recoloured at most
-    // once a second, when the density has moved by more than 4%
+    // colour density goal from the rings on screen, twice a second (smoothDensity follows it)
     const now = performance.now();
-    if (autoDens && now - expDensT > 500) {
-      expDensT = now;
-      applyDensity(measureExp(), 0.5);
-      if (expDensDrawn && Math.abs(Math.log(density / expDensDrawn)) > 0.04 && now - expRecolorT > 1000) { expRecolorT = now; expDensDrawn = density; expRecolor(); }
-      if (!expDensDrawn) expDensDrawn = density;
-    }
+    if (autoDens && now - expDensT > 500) { expDensT = now; applyDensity(measureExp()); }
     pumpExp();
   }
 
@@ -2428,13 +2482,14 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       }
     }
 
+    smoothDensity(dt, t);
     const expShown = exp && exp.active && exp.ready;
     renormScale();
     if (dirty && W && !(exp && exp.active)) { dirty = false; startRender(); }
 
     // draw only when the picture or the view changed (an idle page then costs almost nothing);
     // in power-saving mode, at most 30 frames per second
-    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
+    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown ? density : false},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
     const throttled = powerSave && t - lastDrawT < 30;
     if (sig !== drawnSig && !throttled) {
       drawnSig = sig; lastDrawT = t;
