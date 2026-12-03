@@ -281,6 +281,12 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           </span>
         </label>
         <hr>
+        <label class="check" for="keepAwake">
+          <input type="checkbox" id="keepAwake" checked>
+          <span>画面を消さない
+            <small id="awakeNote">このページを表示している間は、操作しなくても画面が暗くならないようにします。外すと、自動ズーム中と描画中だけ画面をつけたままにします。</small>
+          </span>
+        </label>
         <label class="check" for="powerSave">
           <input type="checkbox" id="powerSave">
           <span>省電力（スマホ向け）
@@ -706,6 +712,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   let autozoom = false, mode = 'tour', target = null, limitHit = false, lastRetargetScale = 0, effSpeed = 0, anim = null, returning = false;
   let dive = null, useWasm = typeof WebAssembly === 'object', useSimd = true, wasmUsed = false, simdUsed = false;
   let useAutoIter = true, autoIter = 0, autoReruns = 0;
+  // the last full-quality picture (vals at baseView): reused after a pan or a new iteration limit
+  let lastDone = null, skipPreview = false;
+  const paramKey = () => `${kind}|${julia ? julia.cr + ',' + julia.ci : 'm'}|${flips[kind]}|${quality}`;
   let mainRef = null, refHint = null, fixRound = 0, glitchCount = 0, lastRef = null;
   let quality = ['std', 'lite', 'high'].includes(store.get('quality')) ? store.get('quality') : (window.matchMedia('(max-width: 640px)').matches ? 'lite' : 'std');
   let powerSave = false;
@@ -778,6 +787,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     view.cx = view.cy = 0; view.scale = refScale() / Math.pow(10, L);
     ensurePrecision(); setAnchorD();
     target = null; refHint = null; mainRef = null; baseView = null; doneScale = 0; renderEma = 0; autoIter = 0; limitHit = false;
+    lastDone = null;
     requestRender(0);
   }
   function goToStrings(re, im, L) {
@@ -816,7 +826,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     base.width = spare.width = W; base.height = spare.height = H;
     vals = new Float32Array(W * H);
     if (oldRef) view.scale *= refScale() / oldRef; else view.scale = refScale();
-    baseView = null;
+    baseView = null; lastDone = null;
     requestRender(0);
   }
 
@@ -832,6 +842,28 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     c.drawImage(base, dx, dy, W * k, H * k);
   }
   function startRender() {
+    // Reuse the last full-quality picture when the view only moved (snapped to whole pixels) or only
+    // the iteration limit changed: shift the old values and compute just the pixels that are new.
+    // lastDone stays valid while such a picture is being completed (its other pixels are exact and
+    // the missing ones are marked -3), so moving again before it finishes still reuses it.
+    let reuse = null;
+    const f = flipF();
+    const prev = lastDone && baseView && !autozoom && !anim && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey() ? lastDone : null;
+    if (prev && view.scale === prev.scale) {
+      // screen pixel (x, y) of the new view shows old pixel (x + dx, y + dy)
+      const dx = Math.round((view.cx - baseView.cx) / view.scale), dy = Math.round(-f * (view.cy - baseView.cy) / view.scale);
+      if (Math.abs(dx) < W && Math.abs(dy) < H) {
+        view.cx = baseView.cx + dx * view.scale;
+        view.cy = baseView.cy - f * dy * view.scale;
+        reuse = { dx, dy, maxIter: prev.maxIter };
+      }
+    } else if (prev) {
+      // a small zoom (within 2x, the old picture still covering most of the screen): its scaled copy
+      // is a better placeholder than the coarse preview, so that pass is skipped
+      const k = prev.scale / view.scale, ox = Math.abs(view.cx - baseView.cx) / view.scale, oy = Math.abs(view.cy - baseView.cy) / view.scale;
+      if (k > 0.5 && k < 2 && ox < W / 3 && oy < H / 3) skipPreview = true;
+    }
+    if (!reuse) lastDone = null;
     rebaseAnchor();
     drawBase(sctx);
     [base, spare] = [spare, base];
@@ -849,9 +881,32 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     // while zooming: one coarse pass; when still: a preview every 4 pixels, then every pixel
     const qg = DPR >= 2 ? 3 : 2;
     passes = quick ? [{ grid: qg }] : [{ grid: 4 }, { grid: 1 }];
+    if (skipPreview && !quick && passes.length > 1) passes.shift();
+    skipPreview = false;
     passIdx = 0; renderBusy = true; renderStart = performance.now();
     doneStrips = 0; totalStrips = 0; statIters = 0; fixRound = 0; glitchCount = 0;
     for (const ps of passes) totalStrips += Math.ceil(H / stripRows(ps.grid));
+    if (reuse) {
+      // new pixel (x, y) is old pixel (x + dx, y + dy); -3 marks pixels still to compute
+      const nv = new Float32Array(W * H).fill(-3), { dx, dy } = reuse;
+      const x0 = Math.max(0, -dx), x1 = Math.min(W, W - dx);
+      for (let y = 0; y < H; y++) {
+        const sy = y + dy;
+        if (sy < 0 || sy >= H || x1 <= x0) continue;
+        nv.set(vals.subarray(sy * W + x0 + dx, sy * W + x1 + dx), y * W + x0);
+      }
+      // a lower limit turns the slow escapes into "no escape"; a higher one has the old "no escape"
+      // pixels computed again
+      const nm = renderParams.maxIter, om = reuse.maxIter;
+      let lowered = false;
+      if (nm < om) { for (let i = 0; i < nv.length; i++) if (nv[i] >= nm) { nv[i] = -1; lowered = true; } }
+      else if (nm > om) { for (let i = 0; i < nv.length; i++) if (nv[i] === -1) nv[i] = -3; }
+      vals = nv;
+      lastDone.maxIter = nm;
+      if (lowered) colorRows(0, H);
+      passes = [{ grid: 1, reuse: true }];
+      totalStrips = Math.ceil(H / 16);
+    }
     queue = []; outstanding = 0;
     if (!pert) { phase = 'pass'; enqueuePass(); return; }
     chooseMainRef();
@@ -888,7 +943,21 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
   const stripRows = (g) => (g >= 4 ? 32 : g === 3 ? 24 : 16);
   function enqueuePass() {
-    const ps = passes[passIdx], rows = stripRows(ps.grid), strips = [];
+    const ps = passes[passIdx];
+    if (ps.reuse) {
+      // only the strips that have pixels still to compute, each as its old values with -3 marked
+      const jobs = [];
+      for (let y0 = 0; y0 < H; y0 += 16) {
+        const y1 = Math.min(H, y0 + 16), seg = vals.subarray(y0 * W, y1 * W);
+        if (seg.includes(-3)) jobs.push({ ...renderParams, gen, W, H, y0, y1, grid: 1, old: seg.slice(), need: -3 });
+      }
+      jobs.sort((a, b) => Math.abs(a.y0 - H / 2) - Math.abs(b.y0 - H / 2));
+      queue = jobs; outstanding = jobs.length; totalStrips = Math.max(1, jobs.length);
+      if (!jobs.length) { afterPasses(); return; }
+      pump();
+      return;
+    }
+    const rows = stripRows(ps.grid), strips = [];
     for (let y = 0; y < H; y += rows) strips.push([y, Math.min(H, y + rows)]);
     strips.sort((a, b) => Math.abs(a[0] + rows / 2 - H / 2) - Math.abs(b[0] + rows / 2 - H / 2));
     const fromPreview = passIdx > 0 && passes[passIdx - 1].grid === 4 && ps.grid === 1;
@@ -982,6 +1051,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     doneScale = baseView.scale;
     if (autozoom && passes.length === 1) renderEma = renderEma ? renderEma * 0.6 + lastRenderMs * 0.4 : lastRenderMs;
     computeRefHint();
+    if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
     if (autozoom && !dive && mode === 'tour') retarget();
     if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; requestRender(0); }
     else autoReruns = 0;
@@ -1258,16 +1328,36 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   });
 
   /* ================= Controls ================= */
-  let wakeLock = null;
-  async function holdWake(on) {
+  // Screen wake lock: kept while the page is visible ("keep awake", the default), else only while
+  // zooming automatically or drawing (deep pictures can take many seconds). Browsers drop the lock
+  // when the page is hidden, and some grant it only during a user action, so it is asked for again
+  // on becoming visible, on every touch or click, and when it is released.
+  let wakeLock = null, wakeAsking = false, wakeFailed = '';
+  let keepAwake = store.get('awake') !== '0';
+  const wantWake = () => keepAwake || autozoom || renderBusy;
+  async function holdWake() {
+    const on = wantWake() && document.visibilityState === 'visible';
     try {
-      if (on && !wakeLock && navigator.wakeLock && document.visibilityState === 'visible') {
+      if (on && !wakeLock && !wakeAsking) {
+        if (!navigator.wakeLock) { wakeFailed = 'unsupported'; syncAwakeNote(); return; }
+        wakeAsking = true;
         wakeLock = await navigator.wakeLock.request('screen');
-        wakeLock.addEventListener('release', () => { wakeLock = null; });
-      } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
-    } catch (_) { wakeLock = null; }
+        wakeFailed = '';
+        wakeLock.addEventListener('release', () => { wakeLock = null; syncAwakeNote(); if (document.visibilityState === 'visible') setTimeout(holdWake, 500); });
+      } else if (!on && wakeLock) { const l = wakeLock; wakeLock = null; await l.release(); }
+    } catch (err) { wakeLock = null; wakeFailed = 'refused'; }
+    wakeAsking = false;
+    syncAwakeNote();
   }
-  document.addEventListener('visibilitychange', () => { if (autozoom) holdWake(true); });
+  function syncAwakeNote() {
+    const n = $('awakeNote');
+    const base = 'このページを表示している間は、操作しなくても画面が暗くならないようにします。外すと、自動ズーム中と描画中だけ画面をつけたままにします。';
+    const tail = wakeLock ? '（今は画面の消灯を止めています）' : wakeFailed === 'unsupported' ? '（このブラウザは画面の消灯を止める機能に対応していません）' : wakeFailed === 'refused' ? '（ブラウザに断られました。画面に一度触れると、もう一度頼みます）' : '';
+    setText(n, base + tail);
+  }
+  document.addEventListener('visibilitychange', () => holdWake());
+  window.addEventListener('pointerdown', () => { if (!wakeLock && wantWake()) holdWake(); }, true);
+  setInterval(() => { if (!!wakeLock !== (wantWake() && document.visibilityState === 'visible')) holdWake(); }, 2000);
   function autoLabel() {
     const b = $('auto'), resumable = !!dive || (mode === 'tour' && !!target);
     const label = autozoom ? '❚❚ 一時停止' : resumable ? '▶ 再開' : '▶ 自動ズーム';
@@ -1277,7 +1367,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function setAuto(on) {
     if (on && atLimit() && !dive) { limitHit = true; return; }
     autozoom = on;
-    autoLabel(); holdWake(on);
+    autoLabel(); holdWake();
     autoIter = 0;
     if (on) { limitHit = false; anim = null; effSpeed = 0; if (!dive && mode === 'tour' && !target) randomTarget(); }
     else requestRender(0);
@@ -1374,6 +1464,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   $('quality').value = quality;
   $('quality').addEventListener('change', (e) => { quality = e.target.value; store.set('quality', quality); resize(true); });
   $('flip').addEventListener('change', (e) => { flips[kind] = e.target.checked; baseView = null; target = null; requestRender(0); });
+  $('keepAwake').checked = keepAwake;
+  $('keepAwake').addEventListener('change', (e) => { keepAwake = e.target.checked; store.set('awake', keepAwake ? '1' : '0'); holdWake(); });
   $('powerSave').checked = powerSave;
   $('powerSave').addEventListener('change', (e) => { powerSave = e.target.checked; store.set('power', powerSave ? '1' : '0'); });
   $('useWasm').checked = useWasm;

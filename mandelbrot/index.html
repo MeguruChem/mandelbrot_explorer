@@ -1550,16 +1550,24 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function startRender() {
     // Reuse the last finished picture when the view only moved (snapped to whole pixels) or only
     // the iteration limit changed: shift the old values and compute just the pixels that are new.
+    // lastDone stays valid while such a picture is being completed (its other pixels are exact and
+    // the missing ones are marked -3), so moving again before it finishes still reuses it.
     let reuse = null;
-    if (lastDone && baseView && !autozoom && !anim && view.scale === lastDone.scale && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey()) {
+    const prev = lastDone && baseView && !autozoom && !anim && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey() ? lastDone : null;
+    if (prev && view.scale === prev.scale) {
       const dx = Math.round((view.cx - baseView.cx) / view.scale), dy = Math.round(-(view.cy - baseView.cy) / view.scale);
       if (Math.abs(dx) < W && Math.abs(dy) < H) {
         view.cx = baseView.cx + dx * view.scale;
         view.cy = baseView.cy - dy * view.scale;
-        reuse = { dx, dy, maxIter: lastDone.maxIter };
+        reuse = { dx, dy, maxIter: prev.maxIter };
       }
+    } else if (prev) {
+      // a small zoom (within 2x, the old picture still covering most of the screen): its scaled
+      // copy is a better placeholder than the coarse preview pass, so that pass is skipped
+      const k = prev.scale / view.scale, ox = Math.abs(view.cx - baseView.cx) / view.scale, oy = Math.abs(view.cy - baseView.cy) / view.scale;
+      if (k > 0.5 && k < 2 && ox < W / 3 && oy < H / 3) skipPreview = true;
     }
-    lastDone = null;
+    if (!reuse) lastDone = null;
     if (!autoRerunPending) autoReruns = 0;
     autoRerunPending = false;
     rebaseAnchor();
@@ -1612,6 +1620,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       if (nm < om) { for (let i = 0; i < nv.length; i++) if (nv[i] >= nm) { nv[i] = -1; lowered = true; } }
       else if (nm > om) { for (let i = 0; i < nv.length; i++) if (nv[i] === -1) nv[i] = -3; }
       vals = nv;
+      lastDone.maxIter = nm;
       if (lowered) colorRows(0, H);
       passes = [{ grid: 1, tol: 0, reuse: true }];
       totalStrips = Math.ceil(H / 16);
