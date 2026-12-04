@@ -16,7 +16,7 @@ async function open(browser) {
     try {
       for (const k of ['mb', 'bs']) {
         localStorage.setItem(k + '.quality', 'std'); localStorage.setItem(k + '.power', '0');
-        localStorage.setItem(k + '.look', '0'); localStorage.setItem(k + '.hud', '0');
+        localStorage.setItem(k + '.helpSeen', '1'); localStorage.setItem(k + '.look', '0'); localStorage.setItem(k + '.hud', '0');
       }
     } catch (e) {}
   });

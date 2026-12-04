@@ -14,9 +14,9 @@
 
 | ページ | URL | 版 |
 |---|---|---|
-| マンデルブロ・エクスプローラー | https://claude.ai/artifact/4bhSBNyTiaxZ18gMQCXkhh | Version 33 |
+| マンデルブロ・エクスプローラー | https://claude.ai/artifact/4bhSBNyTiaxZ18gMQCXkhh | Version 34 |
 | マンデルバルブ | https://claude.ai/artifact/QetBZ55LQABLnsYhF9ehfv | — |
-| バーニングシップ・エクスプローラー | https://claude.ai/artifact/YUueHRJHzXNv3QxQ7iLtZn | Version 10 |
+| バーニングシップ・エクスプローラー | https://claude.ai/artifact/YUueHRJHzXNv3QxQ7iLtZn | Version 11 |
 
 - どれも非公開です（持ち主のみ閲覧可）。
 - 新しいセッションから更新するときは、まず Artifact ツールの `read` でこの URL を読み、`url` を指定して publish します。`url` を付けずに publish すると別の URL のページができてしまいます。
@@ -191,6 +191,7 @@ sed -n '13,$p' mandelbrot/index.html | head -n -3 > <scratchpad>/mandelbrot.html
 - 「描画品質」は「表示」パネルにあります（バーニングシップでは「虚部を下向きにとる」も）。スマホでは「表示」パネルの中身ごと下のパネルの「表示」タブに移ります。
 - パネル見出しの「ヘルプ」で、フローティングウィンドウ（`#help`、モーダルではない。開いたままチュートリアルの操作ができる）を開きます。開くと自動ズームを一時停止します。Esc で閉じます。
 - タブは「使い方」（画面の見方、操作、チュートリアル）と「しくみ」（式と、摂動論・BLA・拡張指数などの概要）。
+- ヘルプを一度も開いていない間は、「ヘルプ」ボタンをアクセント色で塗り、ゆっくり光らせます（`#helpBtn.first`、localStorage の `helpSeen`。動きを減らす設定では光らせない）。`tools/help-shots.js` は `helpSeen` を立ててから撮ります。
 - 数式は MathJax 3.2.2 の SVG 出力（`cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js`）。ウェブフォントが要りません。ヘルプを初めて開いたときに読み込み、各タブは初めて表示したときに組版します（隠れた要素では大きさを測れないため）。読み込めないときは、その旨を出して TeX のまま表示します。
 - この作業環境からは CDN に届かないので、確認は npm から取った同じファイルを Playwright の `route` で差し込んで行いました。
 

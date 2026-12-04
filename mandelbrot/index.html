@@ -196,6 +196,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 .actions { padding-bottom: 10px; }
 .h-btns { display: flex; gap: 0; flex: none; align-self: flex-start; }
 .h-btns button.ghost { padding: 4px 6px; }
+#helpBtn.first { color: var(--accent-ink); background: var(--accent); font-weight: 700; animation: helpPulse 1.8s ease-in-out infinite; }
+@keyframes helpPulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent); } 60% { box-shadow: 0 0 0 8px transparent; } }
+@media (prefers-reduced-motion: reduce) { #helpBtn.first { animation: none; } }
+
 @media (min-width: 641px) { #panel { width: 320px; } }
 #hp-how > h3:first-of-type { border-top: 0; padding-top: 0; margin-top: 18px; }
 
@@ -449,6 +453,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
         <h3>画面と基本の操作</h3>
         <ul class="plain">
           <li><b>左上のパネル</b>（スマホでは下）：自動ズーム、ツアー、最高速度と、「探索」「行き先」「計算」のタブ。</li>
+          <li>パネル見出しの「<b>たたむ</b>」を押すと、タブとその中身が隠れて、主なボタンと最高速度だけが残ります（絵を広く見たいときに）。「<b>ひらく</b>」で元に戻ります。スマホでは、たたんだ状態で始まります。右上の「表示」パネルも、見出しを押すとたためます。</li>
           <li><b>右上の「表示」</b>：配色、色の密度、描画品質。</li>
           <li><b>右下</b>：倍率、中心の座標、反復上限、計算方式、状態。「−」で小さくできます。</li>
         </ul>
@@ -498,6 +503,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
         <h3>何を描いているか</h3>
         <p>画面の各点を複素数 \(c\) とし、\(z_0 = 0\) から次の式を繰り返します。</p>
         <div class="math">\[ z_{n+1} = z_n^2 + c \]</div>
+        <p>1 つの \(c\) について、この繰り返しで得られる点の列 \(z_0, z_1, z_2, \dots\) を、その \(c\) の<b>軌道</b>と呼びます。軌道がどこまでも遠くへ行く（発散する）か、有限の範囲にとどまるかで、\(c\) が集合の外か内かが決まります。</p>
         <p>\(|z_n|\) が 1000 を超えたら「発散した」（集合の外）とします。反復上限まで超えなければ集合の内側とみなし、黒で塗ります。外側の点は、発散までの回数をなめらかにした値</p>
         <div class="math">\[ \nu = n - \log_2 \log_2 |z_n| \]</div>
         <p>で色を決めます。\(\sqrt{\nu}\) に「色の密度」\(d\) を掛けた値で配色を周期的にたどります（正確には、画面の \(\sqrt{\nu}\) の中央値 \(a\) を軸にして \((\sqrt{\nu} - a)\,d + \psi\)。密度が変わっても色が渦に沿って回らないようにするためです）。ジュリア集合では逆に \(c\) を固定し、\(z_0\) を画面の点にします。</p>
@@ -522,7 +528,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
             </g>
           </svg>
         </figure>
-        <p>画面の中から 1 点 \(C\) を選び、その軌道 \(Z_n\)（参照軌道）だけを多倍長で計算します（JavaScript の BigInt による固定小数点数。Web Worker で計算）。各ピクセル \(c = C + \delta\) の軌道を \(z_n = Z_n + \varepsilon_n\) と書くと、差 \(\varepsilon_n\) は</p>
+        <p>画面の中から 1 点 \(C\) を選び、その軌道 \(Z_n\) だけを多倍長で計算します（JavaScript の BigInt による固定小数点数。Web Worker で計算）。これを<b>参照軌道</b>と呼びます。画面のピクセルはどれも \(C\) のすぐ近くにあるので、その軌道は（しばらくの間）参照軌道のすぐそばを通ります。そこで、ピクセルごとには参照軌道からの「ずれ」だけを計算します。各ピクセル \(c = C + \delta\) の軌道を \(z_n = Z_n + \varepsilon_n\) と書くと、差 \(\varepsilon_n\) は</p>
         <div class="math">\[ \varepsilon_{n+1} = 2 Z_n \varepsilon_n + \varepsilon_n^2 + \delta \]</div>
         <p>を満たします。\(\varepsilon_n\) と \(\delta\) は小さいので、double で十分な相対精度が保てます。多倍長の計算は参照軌道の 1 本だけで、残りの何百万ピクセルは double の速さで計算できます。</p>
         <p>ピクセルの軌道が 0 の近くを通ると、\(|Z_n + \varepsilon_n| < |\varepsilon_n|\) となり、差で持つ意味がなくなります。そのときは \(\varepsilon \leftarrow Z_n + \varepsilon_n\) として、参照軌道を最初（\(Z_0 = 0\)）から読み直します（リベース）。参照軌道が先に発散して足りなくなったピクセルは、その中に新しい参照点を置いて計算し直します（グリッチ修正）。</p>
@@ -3194,6 +3200,8 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
      first time the window opens, and each pane is typeset when it is first shown. */
   const MATHJAX_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
   const help = $('help'), helpBtn = $('helpBtn');
+  // until the help has been opened once, its button is highlighted
+  if (store.get('helpSeen') !== '1') { helpBtn.classList.add('first'); helpBtn.title = 'はじめての方は、ここで使い方を見られます'; }
   const helpTabs = [...help.querySelectorAll('[role="tab"]')];
   let mathState = 0;                    // 0 not loaded, 1 loading, 2 ready
   const typeset = new Set();
@@ -3244,6 +3252,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   });
   function openHelp() {
     if (autozoom) setAuto(false);
+    if (helpBtn.classList.contains('first')) { helpBtn.classList.remove('first'); helpBtn.title = ''; store.set('helpSeen', '1'); }
     help.hidden = false;
     helpBtn.setAttribute('aria-expanded', 'true');
     loadMath();
