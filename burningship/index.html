@@ -181,6 +181,68 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* Always-visible speed control (under the main buttons) */
+.speedrow { display: flex; align-items: center; gap: 10px; padding: 0 14px 12px; }
+.speedrow label { font-size: 11px; letter-spacing: 0.08em; color: var(--muted); white-space: nowrap; }
+.speedrow input { flex: 1 1 auto; min-width: 0; }
+.speedrow output { font-family: var(--font-num); font-size: 12px; white-space: nowrap; min-width: 6.4em; text-align: right; }
+.actions { padding-bottom: 10px; }
+.h-btns { display: flex; gap: 0; flex: none; align-self: flex-start; }
+.h-btns button.ghost { padding: 4px 6px; }
+@media (min-width: 641px) { #panel { width: 320px; } }
+#hp-how > h3:first-of-type { border-top: 0; padding-top: 0; margin-top: 18px; }
+
+/* Help: a floating window beside the panel (not modal, so the tutorials can be followed) */
+#help {
+  position: absolute; z-index: 30;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  right: max(16px, env(safe-area-inset-right, 0px));
+  width: min(640px, calc(100% - 384px));
+  min-width: 340px;
+  display: flex; flex-direction: column;
+  background: var(--panel-solid);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+.h-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px 0 18px; border-bottom: 1px solid var(--line); flex: none; }
+.h-head h2 { font-size: 15px; margin: 0; padding-bottom: 10px; }
+.h-tabs { display: flex; gap: 4px; margin-left: 6px; align-self: flex-end; }
+.h-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 10px 9px; color: var(--muted); }
+.h-tabs button[aria-selected="true"] { color: var(--fg); font-weight: 700; border-bottom-color: var(--accent); }
+.h-close { margin-left: auto; margin-bottom: 8px; font-size: 15px; }
+.h-body { overflow-y: auto; padding: 6px 22px 28px; overscroll-behavior: contain; font-size: 13.5px; line-height: 1.8; }
+.h-body h3 { font-size: 15px; margin: 26px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.h-body .lead { margin: 14px 0 0; }
+.h-body p { margin: 8px 0; }
+.h-body b { color: var(--fg); font-weight: 700; }
+.h-body ul.plain { margin: 8px 0; padding-left: 1.2em; }
+.h-body ul.plain li { margin: 4px 0; }
+.h-body ol.steps { margin: 8px 0; padding-left: 1.4em; }
+.h-body ol.steps li { margin: 10px 0 14px; padding-left: 4px; }
+.h-body ol.steps li::marker { color: var(--accent); font-weight: 700; }
+.h-body figure { margin: 10px 0 4px; }
+.h-body figure img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); }
+.h-body figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.h-body figure.diagram svg { display: block; width: 100%; height: auto; max-height: 190px; }
+.h-body .math { overflow-x: auto; overflow-y: hidden; margin: 6px 0; }
+.h-body table.keys { border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+.h-body table.keys th { text-align: left; font-weight: 500; color: var(--muted); padding: 3px 16px 3px 0; white-space: nowrap; vertical-align: top; }
+.h-body table.keys td { padding: 3px 0; }
+kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: rgba(255,255,255,0.05); }
+.h-body mjx-container[display="true"] { margin: 6px 0 !important; }
+@media (max-width: 640px) {
+  #help {
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    bottom: auto; height: 64%;
+    left: max(10px, env(safe-area-inset-left, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    width: auto; min-width: 0;
+  }
+  .h-body { padding: 4px 16px 24px; }
+  .speedrow { padding-bottom: 10px; }
+}
 </style>
 
 <div id="app">
@@ -190,7 +252,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     <div class="p-fixed">
       <div class="p-head">
         <h1>バーニングシップ・エクスプローラー<small>絶対値の入った z² + c の仲間 ／ 摂動論で約 10²⁹⁰ 倍まで</small></h1>
-        <button class="ghost" id="toggle" aria-expanded="true" aria-controls="ptabs pbody">たたむ</button>
+        <div class="h-btns">
+          <button class="ghost" id="helpBtn" aria-haspopup="dialog" aria-controls="help" aria-expanded="false">ヘルプ</button>
+          <button class="ghost" id="toggle" aria-expanded="true" aria-controls="ptabs pbody">たたむ</button>
+        </div>
       </div>
       <div class="seg" id="kinds" role="group" aria-label="描くフラクタル">
         <button id="kind-0" aria-pressed="true">バーニングシップ</button>
@@ -207,6 +272,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         <button id="tour">ランダムツアー開始</button>
         <button id="reset">全体に戻る</button>
       </div>
+      <div class="speedrow">
+        <label for="speed" title="描画が追いつかないときは、この値を上限に自動で減速します">最高速度</label>
+        <input type="range" id="speed" min="0.3" max="5" step="0.1" value="1.2">
+        <output id="speedOut" for="speed"></output>
+      </div>
       <div class="tabs" id="ptabs" role="tablist" aria-label="操作パネルの切り替え">
         <button role="tab" id="tab-explore" aria-controls="pane-explore" aria-selected="true">探索</button>
         <button role="tab" id="tab-dest" aria-controls="pane-dest" aria-selected="false" tabindex="-1">行き先</button>
@@ -222,11 +292,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
             <option value="tour">ツアー：乱数で出発し、模様の細かい所を追う</option>
             <option value="straight">中心にまっすぐ潜る</option>
           </select>
-        </div>
-        <div class="field">
-          <label for="speed">自動ズームの最高速度 <output id="speedOut"></output></label>
-          <input type="range" id="speed" min="0.3" max="5" step="0.1" value="1.2">
-          <p class="note">描画が追いつかないときは、この値を上限に自動で減速します。</p>
         </div>
         <hr>
         <p class="note" id="kindNote"></p>
@@ -266,20 +331,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <div class="meter"><i id="precBar"></i></div>
           <p class="note" id="precNote"></p>
         </div>
-        <div class="field">
-          <label for="quality">描画品質</label>
-          <select id="quality">
-            <option value="std">標準：画面の解像度で計算</option>
-            <option value="lite">軽量：解像度を半分にする</option>
-          </select>
-          <p class="note">止まっている間は、4ピクセルおきの下描きのあとに全ピクセルを計算します。自動ズーム中は粗い格子だけ計算します。</p>
-        </div>
-        <label class="check" for="flip">
-          <input type="checkbox" id="flip">
-          <span>虚部を下向きにとる
-            <small>画面の下ほど虚部が大きくなるように描きます。バーニングシップとバッファローは、こうすると帆と炎が上を向いた、よく知られた向きになります。</small>
-          </span>
-        </label>
         <hr>
         <label class="check" for="keepAwake">
           <input type="checkbox" id="keepAwake" checked>
@@ -346,8 +397,108 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <small>描くたびに、隣り合うピクセルの値の差と画面全体の値の幅を測って、砂嵐にも一色にもならない密度にします。ツアーやダイブの途中では、少しずつ追いかけます。</small>
         </span>
       </label>
+      <hr>
+      <div class="field">
+        <label for="quality">描画品質</label>
+        <select id="quality">
+          <option value="std">標準：画面の解像度で計算</option>
+          <option value="lite">軽量：解像度を半分にする</option>
+        </select>
+        <p class="note">スマホで重いときは「軽量」。</p>
+      </div>
+      <label class="check" for="flip">
+        <input type="checkbox" id="flip">
+        <span>虚部を下向きにとる
+          <small>画面の下ほど虚部が大きくなるように描きます。バーニングシップとバッファローは、こうすると帆と炎が上を向いた、よく知られた向きになります。</small>
+        </span>
+      </label>
     </div>
   </aside>
+
+  <div id="help" role="dialog" aria-modal="false" aria-labelledby="helpTitle" hidden>
+    <div class="h-head">
+      <h2 id="helpTitle">ヘルプ</h2>
+      <div class="h-tabs" role="tablist" aria-label="ヘルプの切り替え">
+        <button role="tab" id="ht-use" aria-controls="hp-use" aria-selected="true">使い方</button>
+        <button role="tab" id="ht-how" aria-controls="hp-how" aria-selected="false" tabindex="-1">しくみ</button>
+      </div>
+      <button class="ghost h-close" id="helpClose" aria-label="ヘルプを閉じる">✕</button>
+    </div>
+    <div class="h-body" id="helpBody">
+      <section class="hpane" id="hp-use" role="tabpanel" aria-labelledby="ht-use">
+        <p class="lead">マンデルブロ集合の式に絶対値を入れた仲間（バーニングシップ、セルティック、バッファロー）を、約 10²⁹⁰ 倍まで拡大して眺めるページです。ヘルプを開いている間は自動ズームが止まります。閉じたあと「▶ 再開」で続きから進みます。</p>
+
+        <h3>画面と基本の操作</h3>
+        <ul class="plain">
+          <li><b>左上のパネル</b>（スマホでは下）：描くフラクタルの種類、自動ズーム、ツアー、最高速度と、「探索」「行き先」「計算」のタブ。</li>
+          <li><b>右上の「表示」</b>：配色、色の密度、描画品質、上下の向き。</li>
+          <li><b>右下</b>：倍率、中心の座標、反復上限、計算方式、状態。</li>
+        </ul>
+        <table class="keys">
+          <tr><th>ドラッグ</th><td>移動（自動ズーム中もかじ取りできます）</td></tr>
+          <tr><th>ホイール／ピンチ</th><td>拡大・縮小</td></tr>
+          <tr><th>ダブルクリック</th><td>その点を 3 倍に（Shift を押しながらで縮小）</td></tr>
+          <tr><th><kbd>Space</kbd></th><td>一時停止・再開</td></tr>
+          <tr><th><kbd>+</kbd> <kbd>−</kbd> ／ 矢印キー</th><td>拡大縮小 ／ 移動</td></tr>
+          <tr><th><kbd>Esc</kbd></th><td>このヘルプを閉じる</td></tr>
+        </table>
+
+        <h3>チュートリアル 1：小船へダイブする</h3>
+        <ol class="steps">
+          <li>パネル上部で「<b>バーニングシップ</b>」を選び、「<b>行き先</b>」タブの「<b>周期40の小船</b>」を押します。
+            <figure><img src="help/tut-dest.jpg" alt="行き先タブのダイブの一覧。周期40の小船のボタンが枠で示されている" width="1000" height="640" loading="lazy"><figcaption>「行き先」タブのダイブの一覧。</figcaption></figure></li>
+          <li>全体表示に戻り、アンテナの先端 \(c = -2\) のすぐ手前にある船を目指して潜ります。速さはパネル上部の「<b>最高速度</b>」で変えられます。約 10¹¹ 倍から先は摂動論で計算するので、少しゆっくりになります。</li>
+          <li>約 10⁴⁶ 倍で、全体とそっくりな小さな船が画面の中央に現れて止まります。
+            <figure><img src="help/tut-arrive.jpg" alt="到着した所。画面中央に小さな船の形がある" width="1000" height="640" loading="lazy"><figcaption>到着。周期 40 の小船。</figcaption></figure></li>
+        </ol>
+
+        <h3>チュートリアル 2：ランダムツアーから寄り道する</h3>
+        <ol class="steps">
+          <li>「<b>ランダムツアー開始</b>」を押すと、乱数で選んだ場所から模様の細かい所を追って潜っていきます。
+            <figure><img src="help/tut-tour.jpg" alt="ランダムツアーの途中。ツアーのボタンと最高速度のスライダーが枠で示されている" width="1000" height="640" loading="lazy"><figcaption>ツアー中。最高速度はパネルの上部にあります。</figcaption></figure></li>
+          <li>気になる模様が見えたら、「<b>探索</b>」タブの「自動ズームの進み方」を「<b>中心にまっすぐ潜る</b>」に切り替え、気になる点が中心に来るようにドラッグで少しずつ調整します。</li>
+          <li>じっくり見たいときは <kbd>Space</kbd> か「❚❚ 一時停止」。気に入った場所は「行き先」タブの「現在地を書き出す」で保存できます。</li>
+          <li>セルティックやバッファローに切り替えても、同じように探索できます。「ジュリア型」を押すと、今の画面中心の \(c\) を固定したジュリア集合の仲間を描きます。</li>
+        </ol>
+        <p class="note">細かい斑点の砂嵐に見える所は、ピクセルより細かい所で軌道の振る舞いが入り乱れている場所です。計算の誤りではなく、どの密度や画質でも砂嵐のままです。</p>
+      </section>
+
+      <section class="hpane" id="hp-how" role="tabpanel" aria-labelledby="ht-how" hidden>
+        <p class="note mj-note" id="mjNote" hidden>数式の表示に使う MathJax を読み込めませんでした。数式は TeX のまま表示しています。</p>
+
+        <h3>何を描いているか</h3>
+        <p>画面の点を \(c = a + bi\) とし、\(z = x + yi\) を \(z_0 = 0\) から次のように繰り返します。</p>
+        <div class="math">\[ \begin{aligned}
+          &\text{バーニングシップ:} && x \leftarrow x^2 - y^2 + a, && y \leftarrow 2|xy| + b \\
+          &\text{セルティック:} && x \leftarrow |x^2 - y^2| + a, && y \leftarrow 2xy + b \\
+          &\text{バッファロー:} && x \leftarrow |x^2 - y^2| + a, && y \leftarrow 2|xy| + b
+        \end{aligned} \]</div>
+        <p>絶対値を外せばマンデルブロ集合の式 \(z \leftarrow z^2 + c\) です。\(|z|\) が 1000 を超えたら発散とし、発散までの回数をなめらかにした \(\nu = n - \log_2\log_2|z_n|\) で色を決めます（色の付け方はマンデルブロ・エクスプローラーと同じです）。「ジュリア型」は \(c\) を固定し、\(z_0\) を画面の点にします。</p>
+
+        <h3>摂動論と絶対値</h3>
+        <p>約 10¹¹ 倍から先は、参照点 \(C\) の軌道 \((X_n, Y_n)\) だけを多倍長（BigInt の固定小数点数）で計算し、各ピクセルは差 \((\xi_n, \eta_n)\) だけを double で追います。絶対値は差の形に直す必要があり、次の関数を使います。</p>
+        <div class="math">\[ |P + p| - |P| = \operatorname{diffabs}(P, p) = \begin{cases} p & P \ge 0,\ P + p \ge 0 \\ -(2P + p) & P \ge 0,\ P + p < 0 \\ 2P + p & P < 0,\ P + p > 0 \\ -p & P < 0,\ P + p \le 0 \end{cases} \]</div>
+        <p>どの場合も差 \(p\) と参照側の値 \(P\) だけで書けるので、桁落ちしません。たとえばバーニングシップの虚部は、\(Q = X_nY_n\)、\(q = X_n\eta_n + \xi_nY_n + \xi_n\eta_n\) として</p>
+        <div class="math">\[ \eta_{n+1} = 2\,\operatorname{diffabs}(Q, q) + \delta_b \]</div>
+        <p>です。参照軌道には \(X, Y\) と、桁落ちしやすい \(X^2 - Y^2\)、\(XY\) を多倍長から丸めた値を一緒に持たせます。</p>
+
+        <h3>BLA：符号が変わらない間はまとめて飛ばす</h3>
+        <p>差が小さく、絶対値の中身の符号が変わらない間は、1 回の反復は \((\xi, \eta)\) の 1 次式（2×2 の実行列）になります。</p>
+        <div class="math">\[ \begin{pmatrix}\xi_{n+1}\\ \eta_{n+1}\end{pmatrix} \approx M_n \begin{pmatrix}\xi_n\\ \eta_n\end{pmatrix} + N_n \begin{pmatrix}\delta_a\\ \delta_b\end{pmatrix} \]</div>
+        <p>2 つ続けたものも同じ形（\(M = M_y M_x,\ N = M_y N_x + N_y\)）なので、\(2^k\) 回分をまとめた表を作り、差が「符号が変わらない半径」の内側にある間は一気に飛ばします。実軸のすぐ近く（アンテナ上の小船の周り）では符号がすぐ変わってほとんど飛ばせないため、試しに 16 ピクセル計算して効果が小さければ使いません。</p>
+
+        <h3>深さの上限</h3>
+        <p>このページは拡張指数を使っていないので、double の指数の下限（約 \(10^{-308}\)）の手前、約 10²⁹⁰ 倍で止まります。ジュリア型は摂動論を使わず、double で約 10¹³ 倍までです。</p>
+
+        <h3>速く描くための工夫</h3>
+        <ul class="plain">
+          <li>反復ループは WebAssembly（AssemblyScript）で、128bit SIMD 命令で隣り合う 2 ピクセルを同時に計算します。画面は行の帯に分けて、複数の Web Worker で並列に計算します。</li>
+          <li>少し動かしただけのときは前の絵の値をずらして使い、新しく見えた所だけを計算します。</li>
+          <li>反復上限と色の密度は、描いた絵から自動で調整します。</li>
+        </ul>
+      </section>
+    </div>
+  </div>
 
   <div id="hud">
     <div class="hud-top">
@@ -1576,7 +1727,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     anim = { px, py, logF: Math.log(e.shiftKey ? 3 : 1 / 3), t0: performance.now(), dur: 380, done: 0 };
   });
   window.addEventListener('keydown', (e) => {
-    if (e.target.closest('input, select, button, textarea')) return;
+    if (e.key === 'Escape' && !$('help').hidden) { closeHelp(); return; }
+    if (e.target.closest('input, select, button, textarea, #help')) return;
     if (e.key === ' ') { e.preventDefault(); setAuto(!autozoom); }
     else if (e.key === '+' || e.key === '=') anim = { px: W / 2, py: H / 2, logF: Math.log(1 / 2), t0: performance.now(), dur: 300, done: 0 };
     else if (e.key === '-' || e.key === '_') anim = { px: W / 2, py: H / 2, logF: Math.log(2), t0: performance.now(), dur: 300, done: 0 };
@@ -1850,6 +2002,77 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   setLook(savedLook ? savedLook === '1' : true);
   const savedTab = store.get('tab');
   if (savedTab && $(savedTab) && !$(savedTab).hidden) selectTab(savedTab);
+
+
+  /* ================= Help window =================
+     A floating window, not modal: the panel stays usable, so a tutorial can be followed while it is
+     open. Opening it pauses automatic zoom. MathJax (SVG output, so no web fonts) is loaded the
+     first time the window opens, and each pane is typeset when it is first shown. */
+  const MATHJAX_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
+  const help = $('help'), helpBtn = $('helpBtn');
+  const helpTabs = [...help.querySelectorAll('[role="tab"]')];
+  let mathState = 0;                    // 0 not loaded, 1 loading, 2 ready
+  const typeset = new Set();
+  function typesetVisible() {
+    if (mathState !== 2 || help.hidden) return;
+    for (const t of helpTabs) {
+      const pane = $(t.getAttribute('aria-controls'));
+      if (pane.hidden || typeset.has(pane.id)) continue;
+      typeset.add(pane.id);
+      window.MathJax.typesetPromise([pane]).catch(() => { $('mjNote').hidden = false; });
+    }
+  }
+  function loadMath() {
+    if (mathState) return;
+    mathState = 1;
+    window.MathJax = {
+      tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+      svg: { fontCache: 'global' },
+      options: { enableMenu: false },
+      startup: {
+        typeset: false,
+        ready() { window.MathJax.startup.defaultReady(); window.MathJax.startup.promise.then(() => { mathState = 2; typesetVisible(); }); },
+      },
+    };
+    const s = document.createElement('script');
+    s.src = MATHJAX_URL; s.async = true;
+    s.onerror = () => { $('mjNote').hidden = false; };
+    document.head.appendChild(s);
+  }
+  function selectHelpTab(id, focus) {
+    for (const t of helpTabs) {
+      const on = t.id === id;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+      if (on && focus) t.focus();
+    }
+    $('helpBody').scrollTop = 0;
+    typesetVisible();
+  }
+  helpTabs.forEach((t, i) => {
+    t.addEventListener('click', () => selectHelpTab(t.id));
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      selectHelpTab(helpTabs[(i + (e.key === 'ArrowRight' ? 1 : helpTabs.length - 1)) % helpTabs.length].id, true);
+    });
+  });
+  function openHelp() {
+    if (autozoom) setAuto(false);
+    help.hidden = false;
+    helpBtn.setAttribute('aria-expanded', 'true');
+    loadMath();
+    typesetVisible();
+    $('helpClose').focus();
+  }
+  function closeHelp() {
+    help.hidden = true;
+    helpBtn.setAttribute('aria-expanded', 'false');
+    helpBtn.focus();
+  }
+  helpBtn.addEventListener('click', () => (help.hidden ? openHelp() : closeHelp()));
+  $('helpClose').addEventListener('click', closeHelp);
 
   /* ================= Boot ================= */
   lut = buildLUT(PALETTES[+palSel.value]);

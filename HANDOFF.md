@@ -14,9 +14,9 @@
 
 | ページ | URL | 版 |
 |---|---|---|
-| マンデルブロ・エクスプローラー | https://claude.ai/artifact/4bhSBNyTiaxZ18gMQCXkhh | Version 32 |
+| マンデルブロ・エクスプローラー | https://claude.ai/artifact/4bhSBNyTiaxZ18gMQCXkhh | Version 33 |
 | マンデルバルブ | https://claude.ai/artifact/QetBZ55LQABLnsYhF9ehfv | — |
-| バーニングシップ・エクスプローラー | https://claude.ai/artifact/YUueHRJHzXNv3QxQ7iLtZn | Version 9 |
+| バーニングシップ・エクスプローラー | https://claude.ai/artifact/YUueHRJHzXNv3QxQ7iLtZn | Version 10 |
 
 - どれも非公開です（持ち主のみ閲覧可）。
 - 新しいセッションから更新するときは、まず Artifact ツールの `read` でこの URL を読み、`url` を指定して publish します。`url` を付けずに publish すると別の URL のページができてしまいます。
@@ -41,9 +41,14 @@
 | `wasm/absfrac.ts` | バーニングシップ側の WASM カーネル（`npm run build:wasm` で両方まとめてビルドして埋め込む） |
 | `wasm/mandel.ts` | WASM カーネルのソース（AssemblyScript） |
 | `tools/build-wasm.mjs` | `npm run build:wasm` で `wasm/mandel.ts` をビルドし、`WASM_SIMD_B64`・`WASM_B64` として HTML に埋め込み直す |
+| `mandelbrot/help/`、`burningship/help/` | ヘルプのチュートリアル用スクリーンショット（`tut-*.jpg`、1000×640）。`node tools/help-shots.js mb`（`bs`）で撮り直せる |
+| `tools/help-shots.js` | 上のスクリーンショットを実際のページから撮る（説明している操作の部分を水色の枠で囲む） |
 | `README.md`、`index.html` | 説明と入口ページ |
 
 ### アーティファクト本文と repo ファイルの変換
+
+ヘルプの画像は別ファイルです。アーティファクトに公開するときは、`files` に `{"help/tut-dest.jpg": "mandelbrot/help/tut-dest.jpg", ...}` のように全部渡します（ページからは相対パス `help/…` で参照）。
+
 
 repo ファイルからアーティファクト本文を取り出すには、先頭 12 行と末尾 3 行（空行、`</body>`、`</html>`）を除きます。v29 で一致を確認済みです。
 
@@ -179,6 +184,15 @@ sed -n '13,$p' mandelbrot/index.html | head -n -3 > <scratchpad>/mandelbrot.html
 
 - コミットメッセージは英語で書き、最後に Co-Authored-By と Claude-Session の 2 行を付けます。
 - PR は頼まれたときだけ作ります。
+
+### 画面の構成とヘルプ（両ページ）
+
+- 「最高速度」のスライダーは、パネル上部の主なボタンの下（`.speedrow`）にあります。パネルをたたんでも見えます（ユーザーの要望：自動ズーム・一時停止・最高速度をよく使う）。
+- 「描画品質」は「表示」パネルにあります（バーニングシップでは「虚部を下向きにとる」も）。スマホでは「表示」パネルの中身ごと下のパネルの「表示」タブに移ります。
+- パネル見出しの「ヘルプ」で、フローティングウィンドウ（`#help`、モーダルではない。開いたままチュートリアルの操作ができる）を開きます。開くと自動ズームを一時停止します。Esc で閉じます。
+- タブは「使い方」（画面の見方、操作、チュートリアル）と「しくみ」（式と、摂動論・BLA・拡張指数などの概要）。
+- 数式は MathJax 3.2.2 の SVG 出力（`cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js`）。ウェブフォントが要りません。ヘルプを初めて開いたときに読み込み、各タブは初めて表示したときに組版します（隠れた要素では大きさを測れないため）。読み込めないときは、その旨を出して TeX のまま表示します。
+- この作業環境からは CDN に届かないので、確認は npm から取った同じファイルを Playwright の `route` で差し込んで行いました。
 
 ### 色の密度の自動調整（両ページ、`densityFor` / `measurePicture`）
 
