@@ -346,12 +346,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <small>描くたびに、隣り合うピクセルの値の差と画面全体の値の幅を測って、砂嵐にも一色にもならない密度にします。ツアーやダイブの途中では、少しずつ追いかけます。</small>
         </span>
       </label>
-      <label class="check" for="calmFlow">
-        <input type="checkbox" id="calmFlow" checked>
-        <span>ズーム中の色の流れを抑える
-          <small>色を画面の値の中ほどを基準に付けます。拡大につれて色の帯が渦に沿って流れ、コマのように回って見えるのを止めます（形そのものの回転は残ります）。オフにすると、反復回数そのものに色が付きます。</small>
-        </span>
-      </label>
     </div>
   </aside>
 
@@ -1212,7 +1206,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
      4 cycles over the spread. The slider then multiplies it (its default position = x1). */
   const DENS_SLIDER0 = -1.6, DENS_STEEP = 0.25, DENS_CYCLES = 4;
   let autoDens = store.get('autoDens') !== '0', densAuto = 0;
-  let calmFlow = store.get('calmFlow') !== '0';
   let densMed = 0, aGoal = 0, aShown = 0, psi = 0, offPainted = 0;
   const densMult = () => Math.pow(10, (+$('density').value - DENS_SLIDER0) / 2);
   function densityFor(steps, ts) {
@@ -1264,13 +1257,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     markPainted();
     densPaintMs = performance.now() - t0;
   }
-  // Colour phase = (sqrt(nu) - aShown) * density + psi, with aShown following the median sqrt(nu) of
-  // the screen. sqrt(nu) runs into the thousands when deep, so with plain sqrt(nu) * density the
-  // slightest change of density, or the steady rise of nu while zooming, sweeps every colour band
-  // along the spiral arms many times over ("a spinning top"). Here a change of density pivots about
-  // the screen's middle value, and with calmFlow the rise of nu is cancelled too (psi stays, aShown
-  // moves): the colours on screen stay put and only the shapes move. A jump of the middle value by
-  // more than 4 colour cycles (a new place, not a zoom) is taken at once.
+  // Colour phase = (sqrt(nu) - aShown) * density + psi, aShown = the median sqrt(nu) of the screen.
+  // sqrt(nu) runs into the thousands when deep, so with plain sqrt(nu) * density the slightest change
+  // of density swept every colour band along the spiral arms many times over ("a spinning top").
+  // Here a change of density pivots about the screen's middle value; a move of aShown changes psi
+  // with it, so for a fixed density the colours stay tied to nu (they move with the shapes while
+  // zooming). Pinning the colours to the screen instead (psi fixed) was tried and looked worse: the
+  // bands then slide across the turning shapes.
   const colOff = () => psi - aShown * density;
   function markPainted() { densPainted = density; offPainted = colOff(); }
   function smoothDensity(dt, t) {
@@ -1284,13 +1277,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       }
     }
     if (aGoal && aGoal !== aShown) {
-      if (!aShown) { aShown = aGoal; psi = aGoal * density; }    // start as plain sqrt(nu) * density
-      else {
-        const da = aGoal - aShown, jump = Math.abs(da) * density > 4;
-        const an = jump || Math.abs(da) < 1e-9 ? aGoal : aShown + da * k;
-        if (!calmFlow || jump) psi += (an - aShown) * density;
-        aShown = an;
-      }
+      psi = aShown ? psi + (aGoal - aShown) * density : aGoal * density;   // same colours, new pivot
+      aShown = aGoal;
       psi -= Math.floor(psi);
     }
     if (!densPainted) return;
@@ -1798,8 +1786,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     $('densLabel').textContent = autoDens ? '色の密度（自動に対する倍率）' : '色の密度';
   }
   $('autoDens').checked = autoDens;
-  $('calmFlow').checked = calmFlow;
-  $('calmFlow').addEventListener('change', (e) => { calmFlow = e.target.checked; store.set('calmFlow', calmFlow ? '1' : '0'); });
   $('autoDens').addEventListener('change', (e) => {
     autoDens = e.target.checked;
     store.set('autoDens', autoDens ? '1' : '0');
