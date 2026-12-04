@@ -187,6 +187,72 @@ button.dive[aria-pressed="true"] { border-color: var(--accent); background: rgba
 button.dive[aria-pressed="true"] b { color: var(--accent); }
 #coordMsg { font-size: 12px; color: var(--muted); min-height: 1em; }
 #coordMsg.err { color: var(--warn); }
+
+/* Always-visible speed control (under the main buttons) */
+.speedrow { display: flex; align-items: center; gap: 10px; padding: 0 14px 12px; }
+.speedrow label { font-size: 11px; letter-spacing: 0.08em; color: var(--muted); white-space: nowrap; }
+.speedrow input { flex: 1 1 auto; min-width: 0; }
+.speedrow output { font-family: var(--font-num); font-size: 12px; white-space: nowrap; min-width: 6.4em; text-align: right; }
+.actions { padding-bottom: 10px; }
+.h-btns { display: flex; gap: 0; flex: none; align-self: flex-start; }
+.h-btns button.ghost { padding: 4px 6px; }
+#helpBtn.first { color: var(--accent-ink); background: var(--accent); font-weight: 700; animation: helpPulse 1.8s ease-in-out infinite; }
+@keyframes helpPulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent); } 60% { box-shadow: 0 0 0 8px transparent; } }
+@media (prefers-reduced-motion: reduce) { #helpBtn.first { animation: none; } }
+
+@media (min-width: 641px) { #panel { width: 320px; } }
+#hp-how > h3:first-of-type { border-top: 0; padding-top: 0; margin-top: 18px; }
+
+/* Help: a floating window beside the panel (not modal, so the tutorials can be followed) */
+#help {
+  position: absolute; z-index: 30;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  right: max(16px, env(safe-area-inset-right, 0px));
+  width: min(640px, calc(100% - 384px));
+  min-width: 340px;
+  display: flex; flex-direction: column;
+  background: var(--panel-solid);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+.h-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px 0 18px; border-bottom: 1px solid var(--line); flex: none; }
+.h-head h2 { font-size: 15px; margin: 0; padding-bottom: 10px; }
+.h-tabs { display: flex; gap: 4px; margin-left: 6px; align-self: flex-end; }
+.h-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 10px 9px; color: var(--muted); }
+.h-tabs button[aria-selected="true"] { color: var(--fg); font-weight: 700; border-bottom-color: var(--accent); }
+.h-close { margin-left: auto; margin-bottom: 8px; font-size: 15px; }
+.h-body { overflow-y: auto; padding: 6px 22px 28px; overscroll-behavior: contain; font-size: 13.5px; line-height: 1.8; }
+.h-body h3 { font-size: 15px; margin: 26px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.h-body .lead { margin: 14px 0 0; }
+.h-body p { margin: 8px 0; }
+.h-body b { color: var(--fg); font-weight: 700; }
+.h-body ul.plain { margin: 8px 0; padding-left: 1.2em; }
+.h-body ul.plain li { margin: 4px 0; }
+.h-body ol.steps { margin: 8px 0; padding-left: 1.4em; }
+.h-body ol.steps li { margin: 10px 0 14px; padding-left: 4px; }
+.h-body ol.steps li::marker { color: var(--accent); font-weight: 700; }
+.h-body figure { margin: 10px 0 4px; }
+.h-body figure img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); }
+.h-body figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.h-body figure.diagram svg { display: block; width: 100%; height: auto; max-height: 190px; }
+.h-body .math { overflow-x: auto; overflow-y: hidden; margin: 6px 0; }
+.h-body table.keys { border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+.h-body table.keys th { text-align: left; font-weight: 500; color: var(--muted); padding: 3px 16px 3px 0; white-space: nowrap; vertical-align: top; }
+.h-body table.keys td { padding: 3px 0; }
+kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: rgba(255,255,255,0.05); }
+.h-body mjx-container[display="true"] { margin: 6px 0 !important; }
+@media (max-width: 640px) {
+  #help {
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    bottom: auto; height: 64%;
+    left: max(10px, env(safe-area-inset-left, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    width: auto; min-width: 0;
+  }
+  .h-body { padding: 4px 16px 24px; }
+  .speedrow { padding-bottom: 10px; }
+}
 </style>
 
 <div id="app">
@@ -196,7 +262,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     <div class="p-fixed">
       <div class="p-head">
         <h1>マンデルブロ・エクスプローラー<small>z ← z² + c ／ 摂動論＋BLA＋拡張指数で 10⁷⁰⁰ 倍まで</small></h1>
-        <button class="ghost" id="toggle" aria-expanded="true" aria-controls="ptabs pbody">たたむ</button>
+        <div class="h-btns">
+          <button class="ghost" id="helpBtn" aria-haspopup="dialog" aria-controls="help" aria-expanded="false">ヘルプ</button>
+          <button class="ghost" id="toggle" aria-expanded="true" aria-controls="ptabs pbody">たたむ</button>
+        </div>
       </div>
       <div class="kind" role="group" aria-label="描く集合">
         <button id="kind-m" aria-pressed="true">マンデルブロ集合</button>
@@ -207,6 +276,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         <button class="primary" id="auto" aria-pressed="false">▶ 自動ズーム</button>
         <button id="tour">ランダムツアー開始</button>
         <button id="reset">全体に戻る</button>
+      </div>
+      <div class="speedrow">
+        <label for="speed" title="描画が追いつかないときは、この値を上限に自動で減速します">最高速度</label>
+        <input type="range" id="speed" min="0.3" max="5" step="0.1" value="1.2">
+        <output id="speedOut" for="speed"></output>
       </div>
       <div class="tabs" id="ptabs" role="tablist" aria-label="操作パネルの切り替え">
         <button role="tab" id="tab-explore" aria-controls="pane-explore" aria-selected="true">探索</button>
@@ -229,11 +303,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         <div class="field" id="retargetField">
           <label for="retarget">ターゲットを選び直す間隔 <output id="retargetOut"></output></label>
           <input type="range" id="retarget" min="0.1" max="3" step="0.1" value="0.5">
-        </div>
-        <div class="field">
-          <label for="speed">自動ズームの最高速度 <output id="speedOut"></output></label>
-          <input type="range" id="speed" min="0.3" max="5" step="0.1" value="1.2">
-          <p class="note">描画が追いつかない深さでは、この値を上限に自動で減速します。</p>
         </div>
         <hr>
         <ul class="hint">
@@ -279,15 +348,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <span class="lbl">計算方式 <output id="engineOut"></output></span>
           <div class="meter"><i id="precBar"></i></div>
           <p class="note" id="precNote"></p>
-        </div>
-        <div class="field">
-          <label for="quality">描画品質</label>
-          <select id="quality">
-            <option value="exact">正確：すべてのピクセルを計算</option>
-            <option value="std">標準：なめらかな所は補間</option>
-            <option value="lite">軽量：解像度を半分にして補間を増やす</option>
-          </select>
-          <p class="note">4ピクセルおきの格子点だけ計算し、各点の「集合までの推定距離」の円がマス全体を覆うとき（＝マスの中に集合がなさそうなとき）だけ、中を補間します。補間は色の元の値ではなく、集合の外側でなめらかな「ポテンシャル」の上で行います。標準は推定距離そのもの、軽量はその4倍の円で判定します。自動ズーム中は格子点だけ計算して、なめらかに埋めます。</p>
         </div>
         <hr>
         <label class="check" for="powerSave">
@@ -354,11 +414,159 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         <select id="palette"></select>
       </div>
       <div class="field">
-        <label for="density">色の密度 <output id="densityOut"></output></label>
+        <label for="density"><span id="densLabel">色の密度</span> <output id="densityOut"></output></label>
         <input type="range" id="density" min="-4" max="1" step="0.05" value="-2.5">
+      </div>
+      <label class="check" for="autoDens">
+        <input type="checkbox" id="autoDens" checked>
+        <span>色の密度を自動で合わせる
+          <small>描くたびに、隣り合うピクセルの値の差と画面全体の値の幅を測って、砂嵐にも一色にもならない密度にします。ツアーやダイブの途中では、少しずつ追いかけます。</small>
+        </span>
+      </label>
+      <hr>
+      <div class="field">
+        <label for="quality">描画品質</label>
+        <select id="quality">
+          <option value="exact">正確：すべてのピクセルを計算</option>
+          <option value="std">標準：なめらかな所は補間</option>
+          <option value="lite">軽量：解像度を半分にして補間を増やす</option>
+          <option value="high">高画質：縦横2倍で計算して縮小（PC向け）</option>
+        </select>
+        <p class="note">細部のギザギザが気になるときは「高画質」（PC 向け）、重いときは「軽量」。</p>
       </div>
     </div>
   </aside>
+
+  <div id="help" role="dialog" aria-modal="false" aria-labelledby="helpTitle" hidden>
+    <div class="h-head">
+      <h2 id="helpTitle">ヘルプ</h2>
+      <div class="h-tabs" role="tablist" aria-label="ヘルプの切り替え">
+        <button role="tab" id="ht-use" aria-controls="hp-use" aria-selected="true">使い方</button>
+        <button role="tab" id="ht-how" aria-controls="hp-how" aria-selected="false" tabindex="-1">しくみ</button>
+      </div>
+      <button class="ghost h-close" id="helpClose" aria-label="ヘルプを閉じる">✕</button>
+    </div>
+    <div class="h-body" id="helpBody">
+      <section class="hpane" id="hp-use" role="tabpanel" aria-labelledby="ht-use">
+        <p class="lead">マンデルブロ集合を、画面の約 10⁷⁰⁰ 倍まで拡大して眺めるページです。自動で潜り続けるズームと、有名な場所へのダイブがあります。ヘルプを開いている間は自動ズームが止まります。閉じたあと「▶ 再開」で続きから進みます。</p>
+
+        <h3>画面と基本の操作</h3>
+        <ul class="plain">
+          <li><b>左上のパネル</b>（スマホでは下）：自動ズーム、ツアー、最高速度と、「探索」「行き先」「計算」のタブ。</li>
+          <li>パネル見出しの「<b>たたむ</b>」を押すと、タブとその中身が隠れて、主なボタンと最高速度だけが残ります（絵を広く見たいときに）。「<b>ひらく</b>」で元に戻ります。スマホでは、たたんだ状態で始まります。右上の「表示」パネルも、見出しを押すとたためます。</li>
+          <li><b>右上の「表示」</b>：配色、色の密度、描画品質。</li>
+          <li><b>右下</b>：倍率、中心の座標、反復上限、計算方式、状態。「−」で小さくできます。</li>
+        </ul>
+        <table class="keys">
+          <tr><th>ドラッグ</th><td>移動（自動ズーム中もかじ取りできます）</td></tr>
+          <tr><th>ホイール／ピンチ</th><td>拡大・縮小</td></tr>
+          <tr><th>ダブルクリック</th><td>その点を 3 倍に（Shift を押しながらで縮小）</td></tr>
+          <tr><th><kbd>Space</kbd></th><td>一時停止・再開</td></tr>
+          <tr><th><kbd>+</kbd> <kbd>−</kbd> ／ 矢印キー</th><td>拡大縮小 ／ 移動</td></tr>
+          <tr><th><kbd>Esc</kbd></th><td>このヘルプを閉じる</td></tr>
+        </table>
+
+        <h3>チュートリアル 1：有名な場所へダイブする</h3>
+        <ol class="steps">
+          <li>左のパネルの「<b>行き先</b>」タブを開き、「<b>タツノオトシゴの谷のミニブロ</b>」を押します。
+            <figure><img src="help/tut-dest.jpg" alt="行き先タブのダイブの一覧。タツノオトシゴの谷のミニブロのボタンが枠で示されている" width="1000" height="640" loading="lazy"><figcaption>「行き先」タブの「有名な点へダイブ」。</figcaption></figure></li>
+          <li>全体表示に戻り、目的地へまっすぐ潜っていきます。目的地の周りを先に計算しておく「指数マップ」のおかげで、くっきり見えたまま進みます。速さはパネル上部の「<b>最高速度</b>」でいつでも変えられます。
+            <figure><img src="help/tut-dive.jpg" alt="ダイブの途中。タツノオトシゴの谷の渦が画面いっぱいに見えている" width="1000" height="640" loading="lazy"><figcaption>潜っている途中（約 10⁸ 倍）。右下に倍率が出ます。</figcaption></figure></li>
+          <li>約 10¹⁵ 倍で、周期 998 の小さなマンデルブロ集合（ミニブロ）が画面の中央に現れて止まります。
+            <figure><img src="help/tut-arrive.jpg" alt="到着した所。画面中央に小さなマンデルブロ集合がある" width="1000" height="640" loading="lazy"><figcaption>到着。ここから手で潜ったり、ツアーを始めたりできます。</figcaption></figure></li>
+          <li>途中で画面に触れると一時停止します。見回したあと「<b>▶ 再開</b>」を押すと、元の目的地へ戻って続きを潜ります。</li>
+        </ol>
+
+        <h3>チュートリアル 2：ランダムツアーから寄り道する</h3>
+        <ol class="steps">
+          <li>「<b>ランダムツアー開始</b>」を押します。乱数で選んだ場所から、模様の細かい所を追いかけて自動で潜っていきます。
+            <figure><img src="help/tut-tour.jpg" alt="ランダムツアーの途中。ツアーのボタンと最高速度のスライダーが枠で示されている" width="1000" height="640" loading="lazy"><figcaption>ツアー中。最高速度のスライダーはパネルの上部にあり、たたんでも見えます。</figcaption></figure></li>
+          <li>気になる模様が見えたら、「<b>探索</b>」タブの「自動ズームの進み方」を「<b>中心にまっすぐ潜る</b>」に切り替えます。今度は、画面の中心へまっすぐ潜り続けます。
+            <figure><img src="help/tut-mode.jpg" alt="探索タブの自動ズームの進み方が、中心にまっすぐ潜るになっている" width="1000" height="640" loading="lazy"><figcaption>「自動ズームの進み方」を切り替えたところ。</figcaption></figure></li>
+          <li>潜りながら、気になる点が中心に来るように<b>ドラッグで少しずつ</b>調整します。速すぎるときは「最高速度」を下げ、じっくり見たいときは <kbd>Space</kbd> か「❚❚ 一時停止」で止めます。止めると、細部までだんだん描き直されます。</li>
+          <li>気に入った場所は、「行き先」タブの「<b>現在地を書き出す</b>」で座標をテキストにできます。あとで貼り付けて「この座標へ移動」で戻れます。</li>
+        </ol>
+
+        <h3>チュートリアル 3：色と画質を変える</h3>
+        <figure><img src="help/tut-look.jpg" alt="表示パネル。配色、色の密度、描画品質が並んでいる" width="1000" height="640" loading="lazy"><figcaption>右上の「表示」パネル（スマホでは下のパネルの「表示」タブ）。</figcaption></figure>
+        <ul class="plain">
+          <li><b>配色</b>：6 種類から選べます。</li>
+          <li><b>色の密度</b>：既定では、描くたびに絵から自動で決めます（砂嵐にも一色にもならないように）。スライダーはその自動の値に掛ける倍率です。</li>
+          <li><b>描画品質</b>：「標準」はなめらかな所を補間して速く描きます。細い糸のギザギザが気になるときは「高画質」（PC 向け、縦横 2 倍で計算）、スマホで重いときは「軽量」。</li>
+          <li><b>ジュリア集合</b>：パネル上部の「ジュリア集合」を押すと、今の画面中心の c を使ったジュリア集合に切り替わります。ミニジュリア（マンデルブロ集合の奥に現れるジュリア集合の形）の付近で押すと、形がよく似ているのがわかります。</li>
+        </ul>
+      </section>
+
+      <section class="hpane" id="hp-how" role="tabpanel" aria-labelledby="ht-how" hidden>
+        <p class="note mj-note" id="mjNote" hidden>数式の表示に使う MathJax を読み込めませんでした。数式は TeX のまま表示しています。</p>
+
+        <h3>何を描いているか</h3>
+        <p>画面の各点を複素数 \(c\) とし、\(z_0 = 0\) から次の式を繰り返します。</p>
+        <div class="math">\[ z_{n+1} = z_n^2 + c \]</div>
+        <p>1 つの \(c\) について、この繰り返しで得られる点の列 \(z_0, z_1, z_2, \dots\) を、その \(c\) の<b>軌道</b>と呼びます。軌道がどこまでも遠くへ行く（発散する）か、有限の範囲にとどまるかで、\(c\) が集合の外か内かが決まります。</p>
+        <p>\(|z_n|\) が 1000 を超えたら「発散した」（集合の外）とします。反復上限まで超えなければ集合の内側とみなし、黒で塗ります。外側の点は、発散までの回数をなめらかにした値</p>
+        <div class="math">\[ \nu = n - \log_2 \log_2 |z_n| \]</div>
+        <p>で色を決めます。\(\sqrt{\nu}\) に「色の密度」\(d\) を掛けた値で配色を周期的にたどります（正確には、画面の \(\sqrt{\nu}\) の中央値 \(a\) を軸にして \((\sqrt{\nu} - a)\,d + \psi\)。密度が変わっても色が渦に沿って回らないようにするためです）。ジュリア集合では逆に \(c\) を固定し、\(z_0\) を画面の点にします。</p>
+
+        <h3>倍率の壁</h3>
+        <p>ふつうの計算に使う倍精度浮動小数点数（double）の有効数字は約 16 桁です。10¹³ 倍あたりで、隣り合うピクセルの \(c\) の差が double の刻みに埋もれ、画像がブロック状に崩れます（「計算」タブの「double だけで計算する」で確かめられます）。そこから先は、次の工夫を組み合わせて計算します。</p>
+
+        <h3>摂動論：参照軌道との差だけを計算する</h3>
+        <figure class="diagram">
+          <svg viewBox="0 0 520 195" role="img" aria-label="参照軌道 Z_n と、すぐ近くのピクセルの軌道 z_n。差 ε_n だけを double で追う">
+            <g fill="none" stroke-width="2">
+              <path d="M30 130 C 110 40, 200 150, 290 70 S 450 40, 500 110" stroke="var(--accent)"/>
+              <path d="M30 140 C 110 58, 200 168, 290 92 S 450 66, 500 134" stroke="#7fb3ff" stroke-dasharray="5 4"/>
+            </g>
+            <g fill="var(--accent)"><circle cx="30" cy="130" r="4"/><circle cx="160" cy="88" r="4"/><circle cx="290" cy="70" r="4"/><circle cx="420" cy="52" r="4"/></g>
+            <g fill="#7fb3ff"><circle cx="30" cy="140" r="4"/><circle cx="160" cy="108" r="4"/><circle cx="290" cy="92" r="4"/><circle cx="420" cy="80" r="4"/></g>
+            <g stroke="var(--fg)" stroke-width="1.2"><line x1="160" y1="90" x2="160" y2="106"/><line x1="290" y1="72" x2="290" y2="90"/><line x1="420" y1="54" x2="420" y2="78"/></g>
+            <g font-size="13" fill="var(--fg)" font-family="var(--font-num)">
+              <text x="24" y="24" fill="var(--accent)">Zₙ（参照軌道・多倍長）</text>
+              <text x="250" y="185" fill="#7fb3ff">zₙ = Zₙ + εₙ（ピクセル）</text>
+              <text x="428" y="68">εₙ</text>
+            </g>
+          </svg>
+        </figure>
+        <p>画面の中から 1 点 \(C\) を選び、その軌道 \(Z_n\) だけを多倍長で計算します（JavaScript の BigInt による固定小数点数。Web Worker で計算）。これを<b>参照軌道</b>と呼びます。画面のピクセルはどれも \(C\) のすぐ近くにあるので、その軌道は（しばらくの間）参照軌道のすぐそばを通ります。そこで、ピクセルごとには参照軌道からの「ずれ」だけを計算します。各ピクセル \(c = C + \delta\) の軌道を \(z_n = Z_n + \varepsilon_n\) と書くと、差 \(\varepsilon_n\) は</p>
+        <div class="math">\[ \varepsilon_{n+1} = 2 Z_n \varepsilon_n + \varepsilon_n^2 + \delta \]</div>
+        <p>を満たします。\(\varepsilon_n\) と \(\delta\) は小さいので、double で十分な相対精度が保てます。多倍長の計算は参照軌道の 1 本だけで、残りの何百万ピクセルは double の速さで計算できます。</p>
+        <p>ピクセルの軌道が 0 の近くを通ると、\(|Z_n + \varepsilon_n| < |\varepsilon_n|\) となり、差で持つ意味がなくなります。そのときは \(\varepsilon \leftarrow Z_n + \varepsilon_n\) として、参照軌道を最初（\(Z_0 = 0\)）から読み直します（リベース）。参照軌道が先に発散して足りなくなったピクセルは、その中に新しい参照点を置いて計算し直します（グリッチ修正）。</p>
+
+        <h3>BLA：反復をまとめて飛ばす</h3>
+        <p>\(|\varepsilon_n|\) が十分小さい間は \(\varepsilon_n^2\) が無視でき、1 回の反復は 1 次式になります。</p>
+        <div class="math">\[ \varepsilon_{n+1} \approx A\,\varepsilon_n + B\,\delta, \qquad A = 2Z_n,\; B = 1 \]</div>
+        <p>1 次式どうしの合成も 1 次式です。続く 2 つ \((A_x, B_x)\)、\((A_y, B_y)\) をまとめると</p>
+        <div class="math">\[ A = A_y A_x, \qquad B = A_y B_x + B_y \]</div>
+        <p>となり、これを繰り返して \(2^k\) 回分を 1 つにまとめた表を作ります（bilinear approximation, BLA）。それぞれには、近似が成り立つ \(|\varepsilon|\) の上限 \(R\) が付きます。1 回分は \(R = 2^{-24}|Z_n|\)、まとめたものは</p>
+        <div class="math">\[ R = \min\!\left(R_x,\ \frac{R_y - |B_x|\,|\delta|_{\max}}{|A_x|}\right) \]</div>
+        <p>です。計算中は \(|\varepsilon_n| < R\) を満たすいちばん大きな段で一気に飛ばします。深い所では、反復の大部分をこれで飛ばせます。表は参照軌道ごとに 1 回だけ作り、すべての Worker で共有します。</p>
+
+        <h3>拡張指数：10³⁰⁸ 倍の先へ</h3>
+        <p>double の指数には下限があり、およそ \(10^{-308}\) より小さい数は 0 になってしまいます。10³⁰⁸ 倍を超えると \(\delta\) や \(\varepsilon\) がこの下限を下回るので、仮数と指数を分けて持ちます。</p>
+        <div class="math">\[ x = m \cdot 2^{e} \qquad (m\ \text{は double},\ e\ \text{は整数}) \]</div>
+        <p>画面全体で共通の単位 \(2^G\) を使い、ピクセルの値はその単位で double に収まるようにします。反復のたびに桁を合わせる処理が要るので遅くなりますが、BLA と組み合わせて約 10⁷⁰⁰ 倍まで描けます。</p>
+
+        <h3>速く描くための工夫</h3>
+        <ul class="plain">
+          <li><b>補間</b>：4 ピクセルおきの格子点だけ先に計算します。各点の集合までの推定距離
+            \( d \approx \dfrac{|z_n|\ln|z_n|}{|dz_n/dc|} \)
+            の円がマス全体を覆うとき（＝マスの中に集合の細部がなさそうなとき）だけ、中を補間します。</li>
+          <li><b>WebAssembly と SIMD</b>：反復ループは AssemblyScript で書いて WebAssembly にしてあり、128bit SIMD 命令で隣り合う 2 ピクセルを同時に計算します。画面は行の帯に分けて、CPU のコア数だけの Web Worker で並列に計算します。</li>
+          <li><b>使い回し</b>：少し動かしただけのときは、前の絵の値をずらして使い、新しく見えた所だけを計算します。</li>
+          <li><b>指数マップ</b>（ダイブ）：目的地を中心に、半径 \(r_j = R_0\,e^{-(j+1/2)\delta}\)（\(\delta = 2\pi/N\)）の円を 1 行ずつ計算した地図を作っておきます。どの倍率の画面も、この地図を GPU が引き直すだけで描けるので、計算が画面の更新に追いつかなくても、くっきり見えたまま潜れます。</li>
+        </ul>
+
+        <h3>自動で決めているもの</h3>
+        <ul class="plain">
+          <li><b>反復上限</b>：倍率から決めた値で描き、上限ぎりぎりで発散した点が多ければ上げて描き直します。参照軌道が発散した回数も手がかりにします。</li>
+          <li><b>色の密度</b>：隣り合うピクセルの \(\sqrt{\nu}\) の差のうち大きい方から 10% の所を \(s\)、画面全体の \(\sqrt{\nu}\) の幅（2〜98%）を \(w\) として、
+            \( d = \min(0.25/s,\ 4/w) \)。
+            測るたびに目標が変わり、表示する密度は約 1 秒かけてなめらかに追いかけます。</li>
+        </ul>
+      </section>
+    </div>
+  </div>
 
   <div id="hud">
     <div class="hud-top">
@@ -1306,7 +1514,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   } catch (_) { powerSave = false; }
   try {
     const q = localStorage.getItem('mb.quality');
-    if (q === 'exact' || q === 'std' || q === 'lite') quality = q;
+    if (q === 'exact' || q === 'std' || q === 'lite' || q === 'high') quality = q;
     else if (window.matchMedia('(max-width: 640px)').matches || (navigator.hardwareConcurrency || 4) <= 4) quality = 'lite';
   } catch (_) {}
   let useBla = true, statIters = 0, statSkip = 0, lastSkipFrac = -1, lastPertMs = 0;
@@ -1509,10 +1717,19 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
 
   /* ================= Sizing ================= */
+  // canvas pixels per CSS pixel: lite half the screen resolution; high twice (supersampling: the
+  // browser shrinks the picture to the screen, averaging about 4 samples per pixel), capped at about
+  // 9 million pixels (4K) so a large or high-density screen does not get 16 times the work
+  function resFactor(r) {
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    if (quality === 'lite') return d * 0.5;
+    if (quality === 'high') return Math.max(d, Math.min(2 * d, Math.sqrt(9e6 / Math.max(1, r.width * r.height))));
+    return d;
+  }
   function resize(force) {
     const oldRef = W ? refScale() : 0;
-    DPR = Math.min(window.devicePixelRatio || 1, 2) * (quality === 'lite' ? 0.5 : 1);
     const r = canvas.getBoundingClientRect();
+    DPR = resFactor(r);
     const nW = Math.max(1, Math.round(r.width * DPR)), nH = Math.max(1, Math.round(r.height * DPR));
     if (force !== true && nW === W && nH === H) return;
     W = nW; H = nH;
@@ -1540,16 +1757,24 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function startRender() {
     // Reuse the last finished picture when the view only moved (snapped to whole pixels) or only
     // the iteration limit changed: shift the old values and compute just the pixels that are new.
+    // lastDone stays valid while such a picture is being completed (its other pixels are exact and
+    // the missing ones are marked -3), so moving again before it finishes still reuses it.
     let reuse = null;
-    if (lastDone && baseView && !autozoom && !anim && view.scale === lastDone.scale && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey()) {
+    const prev = lastDone && baseView && !autozoom && !anim && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey() ? lastDone : null;
+    if (prev && view.scale === prev.scale) {
       const dx = Math.round((view.cx - baseView.cx) / view.scale), dy = Math.round(-(view.cy - baseView.cy) / view.scale);
       if (Math.abs(dx) < W && Math.abs(dy) < H) {
         view.cx = baseView.cx + dx * view.scale;
         view.cy = baseView.cy - dy * view.scale;
-        reuse = { dx, dy, maxIter: lastDone.maxIter };
+        reuse = { dx, dy, maxIter: prev.maxIter };
       }
+    } else if (prev) {
+      // a small zoom (within 2x, the old picture still covering most of the screen): its scaled
+      // copy is a better placeholder than the coarse preview pass, so that pass is skipped
+      const k = prev.scale / view.scale, ox = Math.abs(view.cx - baseView.cx) / view.scale, oy = Math.abs(view.cy - baseView.cy) / view.scale;
+      if (k > 0.5 && k < 2 && ox < W / 3 && oy < H / 3) skipPreview = true;
     }
-    lastDone = null;
+    if (!reuse) lastDone = null;
     if (!autoRerunPending) autoReruns = 0;
     autoRerunPending = false;
     rebaseAnchor();
@@ -1572,8 +1797,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     // final pass: interpolate a cell when (distance estimate x factor) covers it. 1/4 would be Koebe's
     // guaranteed bound but leaves almost nothing to interpolate when deep; 1 measured as visually
     // lossless at about 2x. At shallow zoom (plain double) the extra derivative costs more than it saves.
-    let finalTol = { exact: 0, std: 1, lite: 4 }[quality];
-    if (!pert && quality === 'std') finalTol = 0;
+    let finalTol = { exact: 0, std: 1, lite: 4, high: 1 }[quality];
+    if (!pert && (quality === 'std' || quality === 'high')) finalTol = 0;
     // while zooming: one coarse pass. When paused: preview, then progressively finer passes
     // (lite: x4 then x1, so a paused lite view still sharpens to the standard result).
     passes = quick ? [{ grid: quality === 'lite' ? qg + 1 : qg, tol: Infinity }]
@@ -1582,6 +1807,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (skipPreview && !quick && passes.length > 1) passes.shift();
     skipPreview = false;
     renderParams.dens = density;
+    if (rowDone.length !== H) rowDone = new Uint8Array(H); else rowDone.fill(0);
     passIdx = 0;
     renderBusy = true;
     renderStart = performance.now();
@@ -1602,6 +1828,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       if (nm < om) { for (let i = 0; i < nv.length; i++) if (nv[i] >= nm) { nv[i] = -1; lowered = true; } }
       else if (nm > om) { for (let i = 0; i < nv.length; i++) if (nv[i] === -1) nv[i] = -3; }
       vals = nv;
+      lastDone.maxIter = nm;
       if (lowered) colorRows(0, H);
       passes = [{ grid: 1, tol: 0, reuse: true }];
       totalStrips = Math.ceil(H / 16);
@@ -1732,6 +1959,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       vals.set(d.buf, d.y0 * W);
       if (d.S && phase === 'pass') passSamples.set(d.y0, { S: d.S, D: d.D });
       colorRows(d.y0, d.y1);
+      rowDone.fill(1, d.y0, d.y1);
       outstanding--;
       if (phase === 'pass') doneStrips++;
       if (outstanding === 0) {
@@ -1788,6 +2016,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     });
   }
   function colorRows(y0, y1) {
+    const co = colOff();
     const im = bctx.createImageData(W, y1 - y0);
     const px = im.data;
     const off = y0 * W, n = (y1 - y0) * W;
@@ -1795,7 +2024,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const v = vals[off + i], p = i * 4;
       if (v < 0) { px[p] = INSIDE[0]; px[p + 1] = INSIDE[1]; px[p + 2] = INSIDE[2]; }
       else {
-        let t = Math.sqrt(v) * density;
+        let t = Math.sqrt(v) * density + co;
         t -= Math.floor(t);
         const j = ((t * LUT_N) | 0) * 3;
         px[p] = lut[j]; px[p + 1] = lut[j + 1]; px[p + 2] = lut[j + 2];
@@ -1804,6 +2033,126 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     }
     bctx.putImageData(im, 0, y0);
     baseVersion++;
+  }
+
+  /* ================= Automatic colour density =================
+     The colour is sqrt(nu) * density taken cyclically along the palette (nu = smooth escape count).
+     How much density a view needs varies by over 100 times (near an embedded Julia set the values change
+     fast from pixel to pixel; deeper, at its centre, the whole screen spans a tiny range), so it can be
+     set from the picture: the per-pixel change of sqrt(nu) for the steepest 10% of neighbouring pixel
+     pairs (per CSS pixel) and the spread of sqrt(nu) over the screen (2nd..98th percentile). The density
+     is the smaller of 0.25 colour cycles per pixel on that steep 10% (more turns into "sand") and
+     4 cycles over the spread (more gives tight stripes; much less shows nothing). The slider then
+     multiplies it (its default position = x1). */
+  const DENS_SLIDER0 = -2.5, DENS_STEEP = 0.25, DENS_CYCLES = 4;
+  let autoDens = true, densAuto = 0;
+  try { autoDens = localStorage.getItem('mb.autoDens') !== '0'; } catch (_) {}
+    let densMed = 0, aGoal = 0, aShown = 0, psi = 0, offPainted = 0;
+  const densMult = () => Math.pow(10, (+$('density').value - DENS_SLIDER0) / 2);
+  function densityFor(steps, ts) {
+    densMed = 0;
+    if (ts.length < 200 || steps.length < 100) return 0;
+    steps.sort((a, b) => a - b); ts.sort((a, b) => a - b);
+    const q = (a, f) => a[Math.min(a.length - 1, Math.floor(f * a.length))];
+    const steep = q(steps, 0.9), spread = q(ts, 0.98) - q(ts, 0.02);
+    densMed = q(ts, 0.5);   // middle value: the pivot of the colours (smoothDensity)
+    const dSteep = steep > 0 ? DENS_STEEP / steep : Infinity, dSpread = spread > 0 ? DENS_CYCLES / spread : Infinity;
+    const d = Math.min(dSteep, dSpread);
+    return isFinite(d) ? Math.min(1e4, Math.max(1e-4, d)) : 0;
+  }
+  // the finished picture: neighbours one sample apart (the grid of a coarse pass while zooming)
+  function measurePicture() {
+    const D = Math.max(1, lastStep), steps = [], ts = [];
+    for (let y = 0; y < H; y += 3 * D) for (let x = 0; x + D < W; x += 3 * D) {
+      const a = vals[y * W + x], b = vals[y * W + x + D];
+      if (a >= 0) ts.push(Math.sqrt(a));
+      if (a >= 0 && b >= 0) steps.push(Math.abs(Math.sqrt(b) - Math.sqrt(a)) / D * DPR);
+    }
+    return densityFor(steps, ts);
+  }
+  // the exponential map: rings on screen, chosen in proportion to the area they cover; neighbouring
+  // samples on a ring are r delta apart
+  function measureExp() {
+    const N = exp.N, steps = [], ts = [], rc = cornerR(view.scale), need = Math.ceil(expRowFor(0.5 * view.scale));
+    for (let i = 0; i < 48; i++) {
+      const r = rc * Math.sqrt((i + 0.5) / 48), row = Math.round(expRowFor(r));
+      if (row < 0 || row > need) continue;
+      const ring = row % exp.HT;
+      if (exp.got[ring] !== row) continue;
+      const px = r / view.scale * exp.delta;                   // screen pixels between neighbouring samples
+      for (let k = 0; k < N - 1; k += Math.max(1, N >> 6)) {
+        const a = exp.store[ring * N + k], b = exp.store[ring * N + k + 1];
+        if (a >= 0) ts.push(Math.sqrt(a));
+        if (a >= 0 && b >= 0 && px > 0) steps.push(Math.abs(Math.sqrt(b) - Math.sqrt(a)) / px * DPR);
+      }
+    }
+    return densityFor(steps, ts);
+  }
+  // The measured density becomes the goal; the shown density follows it continuously (in log, with
+  // time constant DENS_TAU, every animation frame), so a jump d in the measurement is spread over about
+  // a second instead of landing at once. Only the very first measurement is applied at once (true).
+  const DENS_TAU = 0.5;
+  function applyDensity(target) {
+    if (densMed) aGoal = densMed;
+    if (!autoDens || !target) return false;
+    const first = !densAuto;
+    densAuto = target;
+    if (!first) return false;
+    density = densAuto * densMult();
+    $('densityOut').textContent = densityLabel();
+    return true;
+  }
+  const densityLabel = () => (autoDens ? `×${densMult().toFixed(2)}（${density.toPrecision(2)}）` : density.toFixed(3));
+  let expDensT = 0;
+  // rows of the picture being drawn that already hold this render's values (only those are
+  // recoloured while the density moves: the others still show the previous picture, scaled)
+  let rowDone = new Uint8Array(0), densPainted = 0, densPaintT = 0, densPaintMs = 0;
+  function repaintDoneRows() {
+    const t0 = performance.now();
+    for (let y = 0; y < H && y < rowDone.length;) {
+      if (!rowDone[y]) { y++; continue; }
+      let y1 = y;
+      while (y1 < H && rowDone[y1]) y1++;
+      colorRows(y, y1);
+      y = y1;
+    }
+    markPainted();
+    densPaintMs = performance.now() - t0;
+  }
+  // Colour phase = (sqrt(nu) - aShown) * density + psi, aShown = the median sqrt(nu) of the screen.
+  // sqrt(nu) runs into the thousands when deep, so with plain sqrt(nu) * density the slightest change
+  // of density swept every colour band along the spiral arms many times over ("a spinning top").
+  // Here a change of density pivots about the screen's middle value; a move of aShown changes psi
+  // with it, so for a fixed density the colours stay tied to nu (they move with the shapes while
+  // zooming). Pinning the colours to the screen instead (psi fixed) was tried and looked worse: the
+  // bands then slide across the turning shapes.
+  const colOff = () => psi - aShown * density;
+  function markPainted() { densPainted = density; offPainted = colOff(); }
+  function smoothDensity(dt, t) {
+    const k = 1 - Math.exp(-dt / DENS_TAU);
+    if (autoDens && densAuto) {
+      const goal = densAuto * densMult(), e = Math.log(goal / density);
+      if (e !== 0) {
+        density = Math.abs(e) < 1e-3 ? goal : density * Math.exp(e * k);
+        const lab = densityLabel(), o = $('densityOut');
+        if (o.textContent !== lab) o.textContent = lab;
+      }
+    }
+    if (aGoal && aGoal !== aShown) {
+      psi = aShown ? psi + (aGoal - aShown) * density : aGoal * density;   // same colours, new pivot
+      aShown = aGoal;
+      psi -= Math.floor(psi);
+    }
+    if (!densPainted) return;
+    if (exp && exp.active) return;   // the dive's map is coloured by its shader
+    // repaint the finished rows several times a second (less often when that is slow) when the
+    // colours moved: the slope (density) or the phase at the middle value
+    let dp = psi - (aShown * densPainted + offPainted);
+    dp -= Math.round(dp);
+    if (Math.abs(Math.log(density / densPainted)) < 2e-3 && Math.abs(dp) < 2e-3) return;
+    if (t - densPaintT < Math.max(50, 4 * densPaintMs)) return;
+    densPaintT = t;
+    repaintDoneRows();
   }
   function finishRender() {
     phase = 'idle';
@@ -1816,6 +2165,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     computeRefHint();
     if (autozoom && !dive) retarget();
     if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
+    // colour density from the picture: the new goal, followed smoothly by smoothDensity
+    rowDone.fill(1);
+    if (applyDensity(measurePicture())) { colorRows(0, H); markPainted(); }
+    if (!densPainted) markPainted();
     if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; autoRerunPending = true; requestRender(0); }
     else probeBlack();
   }
@@ -1851,7 +2204,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (bx >= 0) refHint = { cx: baseView.cx + (bx + 0.5 - W / 2) * baseView.scale, cy: baseView.cy - (by + 0.5 - H / 2) * baseView.scale };
   }
   function recolor() {
-    if (exp && exp.active) { expRecolor(); return; }
+    if (exp && exp.active) { baseVersion++; return; }   // the map is coloured by its shader
     if (renderBusy || !baseView) { requestRender(0); return; }
     if (baseView.cx === view.cx && baseView.cy === view.cy && baseView.scale === view.scale) colorRows(0, H);
     else requestRender(0);
@@ -1925,14 +2278,29 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const gl = c.getContext('webgl', { preserveDrawingBuffer: true, antialias: false, alpha: false });
       if (!gl) throw new Error('no webgl');
       const vs = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }';
+      // The map holds values, not colours: each texel is sqrt(nu) as 32-bit fixed point (16 fraction
+      // bits, big-endian in RGBA; all 255 = inside). The colour is made here, so a change of density
+      // or palette costs nothing but the next frame. sqrt(nu) * density is taken byte by byte with
+      // multipliers whose integer parts are dropped on the CPU (uM), which keeps the palette phase
+      // exact in float32 even when sqrt(nu) is in the thousands. The four nearest samples are
+      // coloured and blended (as linear filtering of a colour map did).
       const fs = `precision highp float;
-        uniform sampler2D uMap; uniform vec2 uRes; uniform float uA, uInvDelta, uHT;
+        uniform sampler2D uMap, uLut; uniform vec2 uRes, uSize; uniform float uA, uInvDelta;
+        uniform vec4 uM; uniform vec3 uIn; uniform float uOff;
+        vec3 col(vec2 ij) {
+          vec4 e = floor(texture2D(uMap, (ij + 0.5) / uSize) * 255.0 + 0.5);   // REPEAT wraps angle and ring buffer
+          if (e.r + e.g + e.b + e.a > 1019.5) return uIn;
+          float ph = fract(dot(e, uM) + uOff);
+          return texture2D(uLut, vec2((floor(ph * 2048.0) + 0.5) / 2048.0, 0.5)).rgb;
+        }
         void main() {
           vec2 p = gl_FragCoord.xy - 0.5 * uRes;          // pixels from the centre, y up = +Im
           float rp = max(length(p), 0.35);
-          float t = atan(p.y, p.x) / 6.28318530718;        // column (REPEAT wraps the angle)
-          float row = uA - log(rp) * uInvDelta;            // row = (ln R0 - ln(rp * scale)) / delta
-          gl_FragColor = texture2D(uMap, vec2(t, row / uHT));   // REPEAT also wraps the ring buffer
+          // column from the angle, row = (ln R0 - ln(rp * scale)) / delta; texel centres at +0.5
+          vec2 q = vec2(atan(p.y, p.x) / 6.28318530718 * uSize.x, uA - log(rp) * uInvDelta) - 0.5;
+          vec2 i0 = floor(q), f = q - i0;
+          vec3 c = mix(mix(col(i0), col(i0 + vec2(1.0, 0.0)), f.x), mix(col(i0 + vec2(0.0, 1.0)), col(i0 + vec2(1.0, 1.0)), f.x), f.y);
+          gl_FragColor = vec4(c, 1.0);
         }`;
       const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
       const prog = gl.createProgram();
@@ -1949,12 +2317,21 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      // the palette, LUT_N x 1, on unit 1
+      const lutTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, lutTex);
+      for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
       const U = {};
-      for (const n of ['uMap', 'uRes', 'uA', 'uInvDelta', 'uHT']) U[n] = gl.getUniformLocation(prog, n);
+      for (const n of ['uMap', 'uLut', 'uRes', 'uSize', 'uA', 'uInvDelta', 'uM', 'uIn', 'uOff']) U[n] = gl.getUniformLocation(prog, n);
       gl.uniform1i(U.uMap, 0);
-      expGL = { gl, canvas: c, U, texN: 0, texH: 0 };
+      gl.uniform1i(U.uLut, 1);
+      gl.uniform3f(U.uIn, INSIDE[0] / 255, INSIDE[1] / 255, INSIDE[2] / 255);
+      expGL = { gl, canvas: c, U, texN: 0, texH: 0, tex, lutTex, lutOf: null };
       return expGL;
     } catch (err) {
       expGLFailed = true;
@@ -2070,18 +2447,13 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       exp.sched += rows;
     }
   }
-  function colorizeRing(ring) {
+  // a ring as the shader reads it: sqrt(nu) in 32-bit fixed point (16 fraction bits), 0xFFFFFFFF inside
+  function encodeRing(ring) {
     const N = exp.N, st = exp.store, out = exp.rgba;
     for (let k = 0, i = ring * N, o = ring * N * 4; k < N; k++, i++, o += 4) {
       const v = st[i];
-      if (v < 0) { out[o] = INSIDE[0]; out[o + 1] = INSIDE[1]; out[o + 2] = INSIDE[2]; }
-      else {
-        let t = Math.sqrt(v) * density;
-        t -= Math.floor(t);
-        const j = ((t * LUT_N) | 0) * 3;
-        out[o] = lut[j]; out[o + 1] = lut[j + 1]; out[o + 2] = lut[j + 2];
-      }
-      out[o + 3] = 255;
+      const V = v < 0 ? 0xFFFFFFFF : Math.min(0xFFFFFFFE, Math.floor(Math.sqrt(v) * 65536));
+      out[o] = V >>> 24; out[o + 1] = (V >>> 16) & 255; out[o + 2] = (V >>> 8) & 255; out[o + 3] = V & 255;
     }
   }
   function uploadRings(ring0, n) {
@@ -2099,7 +2471,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const row = d.row0 + j, ring = row % HT;
       const src = d.buf.subarray(j * N, (j + 1) * N);
       for (let k = 0; k < N; k++) exp.store[ring * N + k] = src[k] === -2 ? -1 : src[k];
-      colorizeRing(ring);
+      encodeRing(ring);
       exp.got[ring] = row;
     }
     uploadRings(d.row0 % HT, d.rows);
@@ -2113,11 +2485,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       exp.t0 = now; exp.rowsSince = 0;
     }
   }
-  function expRecolor() {
-    for (let ring = 0; ring < exp.HT; ring++) if (exp.got[ring] >= 0) colorizeRing(ring);
-    uploadRings(0, exp.HT);
-    baseVersion++;
-  }
   function drawExp() {
     const g = expGL, gl = g.gl;
     if (g.canvas.width !== W || g.canvas.height !== H) { g.canvas.width = W; g.canvas.height = H; }
@@ -2126,7 +2493,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     gl.uniform2f(g.U.uRes, W, H);
     gl.uniform1f(g.U.uA, A - exp.HT * Math.floor(A / exp.HT));   // keep float32 small; REPEAT does the rest
     gl.uniform1f(g.U.uInvDelta, 1 / exp.delta);
-    gl.uniform1f(g.U.uHT, exp.HT);
+    gl.uniform2f(g.U.uSize, exp.N, exp.HT);
+    // palette phase of the fixed-point value R G B A (R * 2^8 + G + B / 2^8 + A / 2^16 = sqrt(nu)):
+    // the integer part of each byte's multiplier never matters, so it is dropped here in double
+    const fr = (x) => x - Math.floor(x);
+    gl.uniform4f(g.U.uM, fr(256 * density), fr(density), fr(density / 256), density / 65536);
+    gl.uniform1f(g.U.uOff, fr(colOff()));
+    if (g.lutOf !== lut) {
+      g.lutOf = lut;
+      gl.activeTexture(gl.TEXTURE1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, LUT_N, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, lut);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   // one frame of a dive drawn from the map
@@ -2170,6 +2548,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const goal = Math.min(speed, cap) * brake;
     effSpeed += (goal - effSpeed) * (1 - Math.exp(-dt / (goal < effSpeed ? 0.6 : 1.5)));
     view.scale *= Math.pow(2, -dt * effSpeed);
+    // colour density goal from the rings on screen, twice a second (smoothDensity follows it)
+    const now = performance.now();
+    if (now - expDensT > 500) { expDensT = now; applyDensity(measureExp()); }
     pumpExp();
   }
 
@@ -2328,13 +2709,14 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       }
     }
 
+    smoothDensity(dt, t);
     const expShown = exp && exp.active && exp.ready;
     renormScale();
     if (dirty && W && !(exp && exp.active)) { dirty = false; startRender(); }
 
     // draw only when the picture or the view changed (an idle page then costs almost nothing);
     // in power-saving mode, at most 30 frames per second
-    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
+    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown ? density + ':' + colOff() : false},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
     const throttled = powerSave && t - lastDrawT < 30;
     if (sig !== drawnSig && !throttled) {
       drawnSig = sig; lastDrawT = t;
@@ -2511,7 +2893,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     anim = { px, py, logF: Math.log(e.shiftKey ? 3 : 1 / 3), t0: performance.now(), dur: 380, done: 0 };
   });
   window.addEventListener('keydown', (e) => {
-    if (e.target.closest('input, select, button, textarea')) return;
+    if (e.key === 'Escape' && !$('help').hidden) { closeHelp(); return; }
+    if (e.target.closest('input, select, button, textarea, #help')) return;
     if (e.key === ' ') { e.preventDefault(); if (autozoom) setAuto(false); else setAuto(true); }
     else if (e.key === '+' || e.key === '=') anim = { px: W / 2, py: H / 2, logF: Math.log(1 / 2), t0: performance.now(), dur: 300, done: 0 };
     else if (e.key === '-' || e.key === '_') anim = { px: W / 2, py: H / 2, logF: Math.log(2), t0: performance.now(), dur: 300, done: 0 };
@@ -2712,8 +3095,20 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   palSel.addEventListener('change', () => { lut = buildLUT(PALETTES[+palSel.value]); paintSwatch(); recolor(); });
 
   const dens = $('density');
-  function syncDensity() { density = Math.pow(10, +dens.value / 2); $('densityOut').textContent = density.toFixed(3); }
+  // manual: the slider is the density; automatic: it multiplies the measured density (default = x1)
+  function syncDensity() {
+    density = autoDens && densAuto ? densAuto * densMult() : Math.pow(10, +dens.value / 2);
+    $('densityOut').textContent = densityLabel();
+    $('densLabel').textContent = autoDens ? '色の密度（自動に対する倍率）' : '色の密度';
+  }
   dens.addEventListener('input', () => { syncDensity(); recolor(); });
+  $('autoDens').checked = autoDens;
+  $('autoDens').addEventListener('change', (e) => {
+    autoDens = e.target.checked;
+    try { localStorage.setItem('mb.autoDens', autoDens ? '1' : '0'); } catch (_) {}
+    if (autoDens && !densAuto && vals.length > 1) densAuto = measurePicture();
+    syncDensity(); recolor();
+  });
 
   const it = $('iters');
   function syncIters() { iterMult = Math.pow(2, +it.value); $('itersOut').textContent = '×' + (iterMult < 1 ? iterMult.toFixed(2) : iterMult.toFixed(iterMult % 1 ? 2 : 0)); }
@@ -2797,6 +3192,80 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   const savedLook = store.get('look');
   setLook(savedLook ? savedLook === '1' : true);
   if (savedTab && $(savedTab) && !$(savedTab).hidden) selectTab(savedTab);
+
+
+  /* ================= Help window =================
+     A floating window, not modal: the panel stays usable, so a tutorial can be followed while it is
+     open. Opening it pauses automatic zoom. MathJax (SVG output, so no web fonts) is loaded the
+     first time the window opens, and each pane is typeset when it is first shown. */
+  const MATHJAX_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
+  const help = $('help'), helpBtn = $('helpBtn');
+  // until the help has been opened once, its button is highlighted
+  if (store.get('helpSeen') !== '1') { helpBtn.classList.add('first'); helpBtn.title = 'はじめての方は、ここで使い方を見られます'; }
+  const helpTabs = [...help.querySelectorAll('[role="tab"]')];
+  let mathState = 0;                    // 0 not loaded, 1 loading, 2 ready
+  const typeset = new Set();
+  function typesetVisible() {
+    if (mathState !== 2 || help.hidden) return;
+    for (const t of helpTabs) {
+      const pane = $(t.getAttribute('aria-controls'));
+      if (pane.hidden || typeset.has(pane.id)) continue;
+      typeset.add(pane.id);
+      window.MathJax.typesetPromise([pane]).catch(() => { $('mjNote').hidden = false; });
+    }
+  }
+  function loadMath() {
+    if (mathState) return;
+    mathState = 1;
+    window.MathJax = {
+      tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+      svg: { fontCache: 'global' },
+      options: { enableMenu: false },
+      startup: {
+        typeset: false,
+        ready() { window.MathJax.startup.defaultReady(); window.MathJax.startup.promise.then(() => { mathState = 2; typesetVisible(); }); },
+      },
+    };
+    const s = document.createElement('script');
+    s.src = MATHJAX_URL; s.async = true;
+    s.onerror = () => { $('mjNote').hidden = false; };
+    document.head.appendChild(s);
+  }
+  function selectHelpTab(id, focus) {
+    for (const t of helpTabs) {
+      const on = t.id === id;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+      if (on && focus) t.focus();
+    }
+    $('helpBody').scrollTop = 0;
+    typesetVisible();
+  }
+  helpTabs.forEach((t, i) => {
+    t.addEventListener('click', () => selectHelpTab(t.id));
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      selectHelpTab(helpTabs[(i + (e.key === 'ArrowRight' ? 1 : helpTabs.length - 1)) % helpTabs.length].id, true);
+    });
+  });
+  function openHelp() {
+    if (autozoom) setAuto(false);
+    if (helpBtn.classList.contains('first')) { helpBtn.classList.remove('first'); helpBtn.title = ''; store.set('helpSeen', '1'); }
+    help.hidden = false;
+    helpBtn.setAttribute('aria-expanded', 'true');
+    loadMath();
+    typesetVisible();
+    $('helpClose').focus();
+  }
+  function closeHelp() {
+    help.hidden = true;
+    helpBtn.setAttribute('aria-expanded', 'false');
+    helpBtn.focus();
+  }
+  helpBtn.addEventListener('click', () => (help.hidden ? openHelp() : closeHelp()));
+  $('helpClose').addEventListener('click', closeHelp);
 
   /* ================= Boot ================= */
   lut = buildLUT(PALETTES[0]);
