@@ -364,6 +364,12 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <small>描くたびに、隣り合うピクセルの値の差と画面全体の値の幅を測って、砂嵐にも一色にもならない密度にします。ツアーやダイブの途中では、少しずつ追いかけます。</small>
         </span>
       </label>
+      <label class="check" for="calmFlow">
+        <input type="checkbox" id="calmFlow" checked>
+        <span>ズーム中の色の流れを抑える
+          <small>色を画面の値の中ほどを基準に付けます。拡大につれて色の帯が渦に沿って流れ、コマのように回って見えるのを止めます（形そのものの回転は残ります）。オフにすると、反復回数そのものに色が付きます。</small>
+        </span>
+      </label>
     </div>
   </aside>
 
@@ -1815,6 +1821,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     });
   }
   function colorRows(y0, y1) {
+    const co = colOff();
     const im = bctx.createImageData(W, y1 - y0);
     const px = im.data;
     const off = y0 * W, n = (y1 - y0) * W;
@@ -1822,7 +1829,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const v = vals[off + i], p = i * 4;
       if (v < 0) { px[p] = INSIDE[0]; px[p + 1] = INSIDE[1]; px[p + 2] = INSIDE[2]; }
       else {
-        let t = Math.sqrt(v) * density;
+        let t = Math.sqrt(v) * density + co;
         t -= Math.floor(t);
         const j = ((t * LUT_N) | 0) * 3;
         px[p] = lut[j]; px[p + 1] = lut[j + 1]; px[p + 2] = lut[j + 2];
@@ -1845,12 +1852,17 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   const DENS_SLIDER0 = -2.5, DENS_STEEP = 0.25, DENS_CYCLES = 4;
   let autoDens = true, densAuto = 0;
   try { autoDens = localStorage.getItem('mb.autoDens') !== '0'; } catch (_) {}
+  let calmFlow = true;
+  try { calmFlow = localStorage.getItem('mb.calmFlow') !== '0'; } catch (_) {}
+  let densMed = 0, aGoal = 0, aShown = 0, psi = 0, offPainted = 0;
   const densMult = () => Math.pow(10, (+$('density').value - DENS_SLIDER0) / 2);
   function densityFor(steps, ts) {
+    densMed = 0;
     if (ts.length < 200 || steps.length < 100) return 0;
     steps.sort((a, b) => a - b); ts.sort((a, b) => a - b);
     const q = (a, f) => a[Math.min(a.length - 1, Math.floor(f * a.length))];
     const steep = q(steps, 0.9), spread = q(ts, 0.98) - q(ts, 0.02);
+    densMed = q(ts, 0.5);   // middle value: the pivot of the colours (smoothDensity)
     const dSteep = steep > 0 ? DENS_STEEP / steep : Infinity, dSpread = spread > 0 ? DENS_CYCLES / spread : Infinity;
     const d = Math.min(dSteep, dSpread);
     return isFinite(d) ? Math.min(1e4, Math.max(1e-4, d)) : 0;
@@ -1888,6 +1900,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   // a second instead of landing at once. Only the very first measurement is applied at once (true).
   const DENS_TAU = 0.5;
   function applyDensity(target) {
+    if (densMed) aGoal = densMed;
     if (!autoDens || !target) return false;
     const first = !densAuto;
     densAuto = target;
@@ -1910,21 +1923,45 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       colorRows(y, y1);
       y = y1;
     }
-    densPainted = density;
+    markPainted();
     densPaintMs = performance.now() - t0;
   }
+  // Colour phase = (sqrt(nu) - aShown) * density + psi, with aShown following the median sqrt(nu) of
+  // the screen. sqrt(nu) runs into the thousands when deep, so with plain sqrt(nu) * density the
+  // slightest change of density, or the steady rise of nu while zooming, sweeps every colour band
+  // along the spiral arms many times over ("a spinning top"). Here a change of density pivots about
+  // the screen's middle value, and with calmFlow the rise of nu is cancelled too (psi stays, aShown
+  // moves): the colours on screen stay put and only the shapes move. A jump of the middle value by
+  // more than 4 colour cycles (a new place, not a zoom) is taken at once.
+  const colOff = () => psi - aShown * density;
+  function markPainted() { densPainted = density; offPainted = colOff(); }
   function smoothDensity(dt, t) {
-    if (!autoDens || !densAuto) return;
-    const goal = densAuto * densMult(), e = Math.log(goal / density);
-    if (e !== 0) {
-      density = Math.abs(e) < 1e-3 ? goal : density * Math.exp(e * (1 - Math.exp(-dt / DENS_TAU)));
-      const lab = densityLabel(), o = $('densityOut');
-      if (o.textContent !== lab) o.textContent = lab;
+    const k = 1 - Math.exp(-dt / DENS_TAU);
+    if (autoDens && densAuto) {
+      const goal = densAuto * densMult(), e = Math.log(goal / density);
+      if (e !== 0) {
+        density = Math.abs(e) < 1e-3 ? goal : density * Math.exp(e * k);
+        const lab = densityLabel(), o = $('densityOut');
+        if (o.textContent !== lab) o.textContent = lab;
+      }
     }
-    // the dive's map is coloured by the GPU each frame (density is part of the frame signature)
-    if (exp && exp.active) return;
-    // the 2D picture: repaint the finished rows several times a second (less often when that is slow)
-    if (densPainted && Math.abs(Math.log(density / densPainted)) < 2e-3) return;
+    if (aGoal && aGoal !== aShown) {
+      if (!aShown) { aShown = aGoal; psi = aGoal * density; }    // start as plain sqrt(nu) * density
+      else {
+        const da = aGoal - aShown, jump = Math.abs(da) * density > 4;
+        const an = jump || Math.abs(da) < 1e-9 ? aGoal : aShown + da * k;
+        if (!calmFlow || jump) psi += (an - aShown) * density;
+        aShown = an;
+      }
+      psi -= Math.floor(psi);
+    }
+    if (!densPainted) return;
+    if (exp && exp.active) return;   // the dive's map is coloured by its shader
+    // repaint the finished rows several times a second (less often when that is slow) when the
+    // colours moved: the slope (density) or the phase at the middle value
+    let dp = psi - (aShown * densPainted + offPainted);
+    dp -= Math.round(dp);
+    if (Math.abs(Math.log(density / densPainted)) < 2e-3 && Math.abs(dp) < 2e-3) return;
     if (t - densPaintT < Math.max(50, 4 * densPaintMs)) return;
     densPaintT = t;
     repaintDoneRows();
@@ -1942,7 +1979,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
     // colour density from the picture: the new goal, followed smoothly by smoothDensity
     rowDone.fill(1);
-    if (applyDensity(measurePicture())) { colorRows(0, H); densPainted = density; }
+    if (applyDensity(measurePicture())) { colorRows(0, H); markPainted(); }
+    if (!densPainted) markPainted();
     if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; autoRerunPending = true; requestRender(0); }
     else probeBlack();
   }
@@ -2060,11 +2098,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       // coloured and blended (as linear filtering of a colour map did).
       const fs = `precision highp float;
         uniform sampler2D uMap, uLut; uniform vec2 uRes, uSize; uniform float uA, uInvDelta;
-        uniform vec4 uM; uniform vec3 uIn;
+        uniform vec4 uM; uniform vec3 uIn; uniform float uOff;
         vec3 col(vec2 ij) {
           vec4 e = floor(texture2D(uMap, (ij + 0.5) / uSize) * 255.0 + 0.5);   // REPEAT wraps angle and ring buffer
           if (e.r + e.g + e.b + e.a > 1019.5) return uIn;
-          float ph = fract(dot(e, uM));
+          float ph = fract(dot(e, uM) + uOff);
           return texture2D(uLut, vec2((floor(ph * 2048.0) + 0.5) / 2048.0, 0.5)).rgb;
         }
         void main() {
@@ -2101,7 +2139,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       const U = {};
-      for (const n of ['uMap', 'uLut', 'uRes', 'uSize', 'uA', 'uInvDelta', 'uM', 'uIn']) U[n] = gl.getUniformLocation(prog, n);
+      for (const n of ['uMap', 'uLut', 'uRes', 'uSize', 'uA', 'uInvDelta', 'uM', 'uIn', 'uOff']) U[n] = gl.getUniformLocation(prog, n);
       gl.uniform1i(U.uMap, 0);
       gl.uniform1i(U.uLut, 1);
       gl.uniform3f(U.uIn, INSIDE[0] / 255, INSIDE[1] / 255, INSIDE[2] / 255);
@@ -2272,6 +2310,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     // the integer part of each byte's multiplier never matters, so it is dropped here in double
     const fr = (x) => x - Math.floor(x);
     gl.uniform4f(g.U.uM, fr(256 * density), fr(density), fr(density / 256), density / 65536);
+    gl.uniform1f(g.U.uOff, fr(colOff()));
     if (g.lutOf !== lut) {
       g.lutOf = lut;
       gl.activeTexture(gl.TEXTURE1);
@@ -2323,7 +2362,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     view.scale *= Math.pow(2, -dt * effSpeed);
     // colour density goal from the rings on screen, twice a second (smoothDensity follows it)
     const now = performance.now();
-    if (autoDens && now - expDensT > 500) { expDensT = now; applyDensity(measureExp()); }
+    if (now - expDensT > 500) { expDensT = now; applyDensity(measureExp()); }
     pumpExp();
   }
 
@@ -2489,7 +2528,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 
     // draw only when the picture or the view changed (an idle page then costs almost nothing);
     // in power-saving mode, at most 30 frames per second
-    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown ? density : false},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
+    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown ? density + ':' + colOff() : false},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
     const throttled = powerSave && t - lastDrawT < 30;
     if (sig !== drawnSig && !throttled) {
       drawnSig = sig; lastDrawT = t;
@@ -2875,6 +2914,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
   dens.addEventListener('input', () => { syncDensity(); recolor(); });
   $('autoDens').checked = autoDens;
+  $('calmFlow').checked = calmFlow;
+  $('calmFlow').addEventListener('change', (e) => { calmFlow = e.target.checked; try { localStorage.setItem('mb.calmFlow', calmFlow ? '1' : '0'); } catch (_) {} });
   $('autoDens').addEventListener('change', (e) => {
     autoDens = e.target.checked;
     try { localStorage.setItem('mb.autoDens', autoDens ? '1' : '0'); } catch (_) {}
