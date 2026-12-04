@@ -21,7 +21,7 @@
 | マンデルバルブ | https://claude.ai/artifact/QetBZ55LQABLnsYhF9ehfv | — |
 | バーニングシップ・エクスプローラー | https://claude.ai/artifact/YUueHRJHzXNv3QxQ7iLtZn | Version 11 |
 
-- どれも非公開です（持ち主のみ閲覧可）。
+- エクスプローラーは「リンクを知っている人は誰でも」で共有されています（2026-12-04 時点、ユーザーが設定）。共有の設定はページの共有メニューでしか変えられません。
 - 新しいセッションから更新するときは、まず Artifact ツールの `read` でこの URL を読み、`url` を指定して publish します。`url` を付けずに publish すると別の URL のページができてしまいます。
 
 ## 3. ファイルの場所
