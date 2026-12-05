@@ -9,7 +9,7 @@
 //   --old   a git revision or a directory holding the pages (mandelbrot/index.html, ...); default HEAD
 //   --new   a directory holding the pages; default the working copy
 //   coords  coordinate files (default: the page's set below)
-//   --no-ui skip the interface screenshots of the explorers
+//   --no-ui skip the interface screenshots of the explorers; --ui-only: only those
 //
 // Explorers (mb, bs): exact quality, automatic iteration limit off. Compares the value buffer bit
 // by bit (the smooth escape value of every pixel), the colour density the page measures from the
@@ -71,7 +71,7 @@ const PAGES = {
   },
 };
 
-const a = parseArgs(process.argv.slice(2), ['no-ui']);
+const a = parseArgs(process.argv.slice(2), ['no-ui', 'ui-only']);
 const which = a.page || 'mb';
 const keys = which === 'all' ? Object.keys(PAGES) : [which];
 if (!keys.every((k) => PAGES[k])) { console.error(`unknown --page ${which}`); process.exit(2); }
@@ -156,7 +156,7 @@ const countDiff = (x, y, step) => {
       await page.close();
       return { bits, dens, px, h, errors };
     };
-    for (const c of (a._.length ? a._ : P.coords)) {
+    for (const c of (a['ui-only'] ? [] : a._.length ? a._ : P.coords)) {
       const text = fs.readFileSync(c, 'utf8');
       const o = await run(files.old, text), n = await run(files.new, text);
       const dv = countDiff(o.bits, n.bits, 1), dp = countDiff(o.px, n.px, 4);
@@ -177,8 +177,9 @@ const countDiff = (x, y, step) => {
       await B.waitDone(page);
       await steps(page);
       await page.waitForTimeout(800);
-      // hide the canvas (a mask would paint over everything above it) and mask the status line
-      await page.addStyleTag({ content: '#view { visibility: hidden !important; }' });
+      // hide the canvas (a mask would paint over everything above it) and mask the status line;
+      // no backdrop blur (with nothing behind the panels it only adds run-to-run noise)
+      await page.addStyleTag({ content: '#view { visibility: hidden !important; } * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }' });
       const png = await page.screenshot({ mask: [page.locator('#status')], animations: 'disabled' });
       const errors = page.errors;
       await page.close();
