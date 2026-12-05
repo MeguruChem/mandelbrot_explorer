@@ -712,6 +712,16 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
       levels[0] = null;
       return { lc: lc, levels: levels, noDelta: !!noDelta };
     }
+    // c' (the coordinates of a minibrot's own copy of the set) well inside its main cardioid: the
+    // fixed point's multiplier 1 - sqrt(1 - 4c') is under 0.8 in size. The margin covers the error
+    // of the linear map c -> c' (see inside), which grows as |c'|^2: the period-2 bulb is left out,
+    // as at its far side (|c'| ~ 1.2) points 0.95 of its radius from its centre were found to escape.
+    function knownInside(x, y) {
+      if (x * x + y * y > 0.6) return false;
+      const wr = 1 - 4 * x, wi = -4 * y, m = Math.sqrt(Math.hypot(wr, wi));
+      const a = Math.atan2(wi, wr) / 2, sr = 1 - m * Math.cos(a), si = -m * Math.sin(a);
+      return sr * sr + si * si < 0.64;
+    }
     const blaStale = (T, lc, nd) => !T || T.noDelta !== !!nd || lc > T.lc || lc < T.lc - 6;
 
     // eps_{n+1} = 2 Z_m eps + eps^2 + delta ; rebase to the start of the reference when
@@ -1197,6 +1207,21 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
       for (let j = 0; j < rows; j++) {
         const r = Math.exp(d.lnR0 - (d.row0 + j + 0.5) * d.delta), base = j * N;
         let k = 0;
+        // samples known to be inside the set (see inside): -1 without iterating
+        if (d.inK !== undefined) {
+          const rc = r * Math.exp(d.inK);
+          if (rc < 0.8) {
+            const [ur, ui] = d.inDir;
+            let all = true;
+            for (let q = 0; q < N; q++) {
+              const c = cosT[q], s = sinT[q];
+              if (knownInside(rc * (c * ur + s * ui), rc * (s * ur - c * ui))) out[base + q] = -1; else { out[base + q] = -4; all = false; }
+            }
+            if (all) continue;
+            for (let q = 0; q < N; q++) if (out[base + q] === -4) out[base + q] = f(r * cosT[q], r * sinT[q]);
+            continue;
+          }
+        }
         if (f2) for (; k + 1 < N; k += 2) f2(r * cosT[k], r * sinT[k], r * cosT[k + 1], r * sinT[k + 1], base + k);
         for (; k < N; k++) out[base + k] = f(r * cosT[k], r * sinT[k]);
       }
@@ -1274,6 +1299,19 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
         f = (x, y) => ptJ(d.absX + (x + 0.5 - W / 2) * d.scale, d.absY - (y + 0.5 - H / 2) * d.scale, d.jcr, d.jci, d.maxIter);
       } else {
         f = (x, y) => ptD(d.absX + (x + 0.5 - W / 2) * d.scale, d.absY - (y + 0.5 - H / 2) * d.scale, d.maxIter);
+      }
+      if (d.inK !== undefined) {
+        // pixels known to be inside the set (see inside) are -1 without iterating
+        const f0 = f, f20 = f2, g0 = getDE, cx = W / 2 + d.inX, cy = H / 2 + d.inY, k = Math.exp(d.inK), [ur, ui] = d.inDir;
+        let wasIn = false;
+        const isIn = (x, y) => { const a = (x + 0.5 - cx) * k, b = -(y + 0.5 - cy) * k; return knownInside(a * ur + b * ui, b * ur - a * ui); };
+        f = (x, y) => { wasIn = isIn(x, y); return wasIn ? -1 : f0(x, y); };
+        getDE = () => wasIn ? 0 : g0();
+        if (f20) f2 = (x0, y0_, x1, y1_, v, dist, i) => {
+          if (!isIn(x0, y0_) && !isIn(x1, y1_)) { f20(x0, y0_, x1, y1_, v, dist, i); return; }
+          v[i] = f(x0, y0_); if (dist) dist[i] = getDE();
+          v[i + 1] = f(x1, y1_); if (dist) dist[i + 1] = getDE();
+        };
       }
       let out, smp = null;
       if (old) {
@@ -1628,7 +1666,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     const order = [i0];
     const stages = (g0.path || [[g0.L, g0.q]]).map(([L, q], j, a) => ({ L, p: q, shape: j === a.length - 1 ? i0 : -1 }));
     K = 200;
-    let D = -log2Of(scaleOf(x, y, p, P)) * 0.30103;
+    let sLast = scaleOf(x, y, p, P), D = -log2Of(sLast) * 0.30103;
     stages[stages.length - 1].L = D;
     const forced = opts.then ? opts.then.slice() : null;
     while (order.length < maxSegs) {
@@ -1650,10 +1688,10 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
         const nr = newton(ex, ey, p * h.q, P);
         if (!nr) continue;
         K = 200;
-        const D2 = -log2Of(scaleOf(nr.x, nr.y, p * h.q, P)) * 0.30103;
+        const s2 = scaleOf(nr.x, nr.y, p * h.q, P), D2 = -log2Of(s2) * 0.30103;
         if (!(Math.abs(D2 - (D + h.L)) < 1.5)) continue;   // landed somewhere else (usually back on n)
         for (const [L, q] of (h.path || [[h.L, h.q]]).slice(0, -1)) stages.push({ L: D + L, p: p * q, shape: -1 });
-        x = nr.x; y = nr.y; p *= h.q; D = D2;
+        x = nr.x; y = nr.y; p *= h.q; D = D2; sLast = s2;
         stages.push({ L: D, p, shape: i });
         order.push(i);
         added = true;
@@ -1662,7 +1700,10 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
       if (!added) break;
     }
     const digits = Math.ceil(D + 24);
-    return { re: fixedToDec(x, P, digits), im: fixedToDec(y, P, digits), period: p, L: D, order, stages };
+    // direction of the last minibrot's scale 1 / (beta lambda^2): its own coordinate is
+    // c' = (c - n) conj(dir) 10^L (used to skip its interior)
+    const ss = Math.max(0, Math.max(bitLen(sLast.re), bitLen(sLast.im)) - 60), dre = Number(sLast.re >> BigInt(ss)), dim = Number(sLast.im >> BigInt(ss)), dh = Math.hypot(dre, dim);
+    return { re: fixedToDec(x, P, digits), im: fixedToDec(y, P, digits), period: p, L: D, dir: [dre / dh, dim / dh], order, stages };
   }
 
   /* ================= State ================= */
@@ -1983,6 +2024,17 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     const pert = !dblOnly && Lz >= Math.log10(DEEP_ZOOM);
     renderParams = { cx: 0, cy: 0, absX: anchorD.x, absY: anchorD.y, scale: view.scale, maxIter: maxIterFor(Lz), pert, G, critId: 0, refId: 0, ox: 0, oy: 0, wasm: useWasm, simd: useSimd, interior: useInterior,
       julia: !!julia, jcr: julia ? julia.cr : 0, jci: julia ? julia.ci : 0 };
+    if (inside && !julia) {
+      // the minibrot in pixels from the screen centre (the anchor is the centre after rebaseAnchor)
+      const lnRpx = inside.lnS - G * Math.LN2 - Math.log(view.scale);   // ln of its size in pixels
+      if (lnRpx > 0 && lnRpx < 30) {
+        const d = P - inside.P;
+        const kx = d >= 0 ? inside.x << BigInt(d) : inside.x >> BigInt(-d);
+        const ky = d >= 0 ? inside.y << BigInt(d) : inside.y >> BigInt(-d);
+        const X = fixedToDbl(kx - anchor.x, P + G) / view.scale, Y = -fixedToDbl(ky - anchor.y, P + G) / view.scale, R = 2 * Math.exp(lnRpx);
+        if (Math.abs(X) < W + R && Math.abs(Y) < H + R) Object.assign(renderParams, { inX: X, inY: Y, inK: -lnRpx, inDir: inside.dir });
+      }
+    }
     const quick = autozoom || anim;
     // a pass = sample grid + interpolation tolerance (in palette cycles; Infinity = interpolate all)
     const qg = pert ? (DPR >= 2 ? 3 : 2) : (DPR >= 2 || W * H > 2.5e6 ? 2 : 1);
@@ -2463,6 +2515,16 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
      square. Every view centred on C at any zoom is a resampling of this strip (screen radius ->
      row, angle -> column), done on the GPU each frame. Rows are computed ahead of the camera into
      a ring buffer (2N rows); the zoom speed follows how fast rows arrive, so it never stalls. */
+  // The last minibrot of a shape tour, whose interior is known without iterating. Interior points
+  // never escape and each ran to the iteration limit (30 x the period, often over a million): near
+  // the end of a tour they were half of the screen and about half of the whole tour's computing
+  // time. Around its nucleus n, c' = (c - n) conj(dir) / size is the copy's own coordinate
+  // (c = n + c' / (beta lambda^2), see shapeRouteMain); a point whose c' is well inside the main
+  // cardioid (knownInside, in the workers) is inside the set. The map is linear only up to an
+  // error of about |c'|^2 x (this minibrot's size / the previous one's), up to a few % when the
+  // last shape is a shallow one (the jet, 10^-1.7); knownInside keeps a margin well above that.
+  // lnS: absolute ln of the size.
+  let inside = null;
   let exp = null, expSeq = 0, expGL = null, expGLFailed = false, useExpMap = true, skipPreview = false;
   const EXP_STD_L = 260;   // standard / exact quality: the map is used down to this depth (log10)
   const cornerR = (s) => 0.5 * Math.hypot(W, H) * s * 1.02;
@@ -2646,6 +2708,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
       const l2 = lnFirst / Math.LN2, Gj = l2 < -900 ? Math.floor(l2) : 0;
       w.busy = true;
       w.postMessage({ type: 'exp', gen: exp.gen, refId: ref.id, row0, rows, N: exp.N, lnR0: exp.lnR0 - Gj * Math.LN2, delta: exp.delta, G: Gj,
+        ...(inside && inside.dive === dive ? { inK: Gj * Math.LN2 - inside.lnS, inDir: inside.dir } : {}),
         maxIter, bla: useBla, cmax: Math.exp(lnFirst - Gj * Math.LN2) * 1.01, wasm: useWasm, simd: useSimd, interior: useInterior, dbl, cx: exp.cD.x, cy: exp.cD.y });
       exp.sched += rows;
     }
@@ -3233,6 +3296,8 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
       prevL = st.L; prevP = st.p;
     }
     startDiveWith({ name: 'かたちめぐり：' + names.join(' → '), re: r.re, im: r.im, endL: r.L, iterTable: tab }, -1);
+    // r.L = -log10 of the last minibrot's size (1 / |beta lambda^2|); the dive centre is its nucleus
+    inside = { x: dive.x, y: dive.y, P: dive.P, lnS: -r.L * Math.LN10, dir: r.dir, dive };
     shapeRoute = { r, names, text: '' };
     shapeBtn.setAttribute('aria-pressed', 'true');
     shapeStatus();
