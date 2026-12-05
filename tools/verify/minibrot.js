@@ -7,7 +7,7 @@
 // 1. Without --period: candidate periods are the iterations where the centre's orbit comes
 //    closer to 0 than ever before (atom domains); the last one is used.
 // 2. Newton's method on z_P(c) = 0, starting from the view centre, in BigInt fixed point.
-// 3. Size estimate s = 1 / |beta lambda^2| with lambda = prod 2 z_k, beta = sum 1/prod_{j<=k} 2 z_j
+// 3. Size estimate s = 1 / |beta lambda^2| with lambda = prod 2 z_k, beta = 1 + sum 1/prod_{j<=k} 2 z_j
 //    (k = 1 .. P-1). The minibrot about fills the screen at zoom ~ 1/s.
 // --out writes a coordinate file (nucleus, zoom 1/s) that the other tools and the page accept.
 'use strict';
@@ -67,7 +67,7 @@ const s = scaleFixed(C.zoom, H, PB);
 console.log(`nucleus offset from the view centre: ${(Number(((cr - cr0) * 1000n) / s) / 1000).toFixed(1)} px right, ${(Number(((ci - ci0) * 1000n) / s) / 1000).toFixed(1)} px up (800x560 view)`);
 
 // --- 3. size ---
-let lr = 1, li = 0, le = 0, br = 0, bi = 0, be = -Infinity;
+let lr = 1, li = 0, le = 0, br = 1, bi = 0, be = 0;
 const norm = (r, i, e) => { const m = Math.max(Math.abs(r), Math.abs(i)); if (m === 0) return [0, 0, e]; const k = Math.floor(Math.log2(m)); return [r * pow2(-k), i * pow2(-k), e + k]; };
 {
   let zr = 0n, zi = 0n;
