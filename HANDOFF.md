@@ -291,7 +291,7 @@ WASM を作り直すときは `npm install` のあと `npm run build:wasm`（両
 | `minibrot.js` | ミニブロの周期・中心・大きさ |
 | `browser-values.js` | ページの値を読む |
 | `browser-dive.js` | ダイブの通し実行 |
-| `regress.js` | 版どうしのピクセル比較 |
+| `regress.js` | 版どうしの描画の比較（3 ページ、`--page all`） |
 | `abs-check.js` | バーニングシップの仲間の値を多倍長の直接反復と比べる（`--no-bla`、`--shift`、`--size`） |
 
 - 前のセッションでは、色の密度の変化（0.1 秒ごとの表示値）、色の流れ（0.1 秒ごとのコマを並べる）、ヘルプ（開く・Esc・MathJax の組版数・画像）をその場の Playwright スクリプトで確かめました。repo には入れていません。ヘルプの画像だけは `tools/help-shots.js` で撮り直せます。
