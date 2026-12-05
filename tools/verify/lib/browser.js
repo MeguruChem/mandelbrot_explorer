@@ -17,7 +17,9 @@ function loadPlaywright() {
 // window.__measure() the colour density the page would pick for the picture (automatic density).
 // Written to a temporary directory. Works for the Mandelbrot and the Burning Ship explorer;
 // other pages (hook: false) are copied unchanged.
-function preparePage(src = DEFAULT_PAGE, name = 'page', { hook = true } = {}) {
+// Subdirectories next to the page (help/ images) are linked into the temporary directory, from
+// assetsFrom when given (a page extracted from git sits alone in its own temporary directory).
+function preparePage(src = DEFAULT_PAGE, name = 'page', { hook = true, assetsFrom = path.dirname(src) } = {}) {
   let html = fs.readFileSync(src, 'utf8');
   const anchor = '  let vals = new Float32Array(1);';
   if (hook) {
@@ -25,6 +27,9 @@ function preparePage(src = DEFAULT_PAGE, name = 'page', { hook = true } = {}) {
     html = html.replace(anchor, anchor + '\n  window.__getv = (x, y) => vals[y * W + x];\n  window.__vals = () => vals;\n  window.__measure = () => measurePicture();');
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mb-verify-'));
+  for (const e of fs.readdirSync(assetsFrom, { withFileTypes: true })) {
+    if (fs.statSync(path.join(assetsFrom, e.name)).isDirectory()) fs.symlinkSync(path.join(assetsFrom, e.name), path.join(dir, e.name));
+  }
   const file = path.join(dir, name + '.html');
   fs.writeFileSync(file, html);
   return file;
