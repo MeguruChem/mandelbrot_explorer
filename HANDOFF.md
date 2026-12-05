@@ -17,7 +17,7 @@
 
 | ページ | URL | 版 |
 |---|---|---|
-| マンデルブロ・エクスプローラー | https://claude.ai/artifact/4bhSBNyTiaxZ18gMQCXkhh | Version 37 |
+| マンデルブロ・エクスプローラー | https://claude.ai/artifact/4bhSBNyTiaxZ18gMQCXkhh | Version 38 |
 | マンデルバルブ | https://claude.ai/artifact/QetBZ55LQABLnsYhF9ehfv | — |
 | バーニングシップ・エクスプローラー | https://claude.ai/artifact/YUueHRJHzXNv3QxQ7iLtZn | Version 11 |
 
