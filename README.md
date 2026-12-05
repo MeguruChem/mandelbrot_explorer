@@ -6,8 +6,9 @@
 |---|---|
 | [`mandelbrot/`](mandelbrot/index.html) | 2次元のマンデルブロ集合／ジュリア集合のディープズームビューア |
 | [`mandelbulb/`](mandelbulb/index.html) | 3次元のマンデルバルブ／ジュリアバルブのビューア（WebGL） |
+| [`burningship/`](burningship/index.html) | バーニングシップ・セルティック・バッファロー（絶対値の入った z² + c）のビューア |
 
-GitHub Pages で公開する場合は、リポジトリの Settings → Pages で `main` ブランチのルートを指定すると、`index.html` から両方のページに行けます。
+GitHub Pages で公開する場合は、リポジトリの Settings → Pages で `main` ブランチのルートを指定すると、`index.html` から各ページに行けます。
 
 ## マンデルブロ・エクスプローラー（`mandelbrot/`）
 
@@ -38,7 +39,7 @@ GitHub Pages で公開する場合は、リポジトリの Settings → Pages �
 「計算」タブで、WebAssembly・SIMD・BLA・内側判定・double のみ、を個別に切り替えて比べられます。
 
 ### wasm のビルド
-`mandelbrot/index.html` には、ビルド済みの wasm が base64 で埋め込まれています。`wasm/mandel.ts` を変更したときだけ、次で作り直して埋め込み直します。
+`mandelbrot/index.html` と `burningship/index.html` には、ビルド済みの wasm が base64 で埋め込まれています。`wasm/mandel.ts` か `wasm/absfrac.ts` を変更したときだけ、次で作り直して埋め込み直します（両方まとめて作ります）。
 
 ```bash
 npm install
@@ -48,10 +49,27 @@ npm install
 npm run build:wasm
 ```
 
-SIMD 版と、SIMD の部分を除いた通常版の 2 つを作り、それぞれ `WASM_SIMD_B64` と `WASM_B64` に埋め込みます。
+それぞれ SIMD 版と、SIMD の部分を除いた通常版の 2 つを作り、`WASM_SIMD_B64`・`WASM_B64`（エクスプローラー）と `ABS_SIMD_B64`・`ABS_B64`（バーニングシップ）に埋め込みます。
 
 ### 検証ツール
 `tools/verify/` に、多倍長での直接反復による真値と、アプリのカーネルの値を照合するスクリプトがあります。使い方は [`tools/verify/README.md`](tools/verify/README.md) を見てください。
+
+## バーニングシップ・エクスプローラー（`burningship/`）
+z = x + iy、c = a + ib として、z² + c の途中で絶対値をとる 3 つのフラクタルを描きます。
+
+| 名前 | 式 |
+|---|---|
+| バーニングシップ | x ← x² − y² + a、y ← 2\|xy\| + b |
+| セルティック | x ← \|x² − y²\| + a、y ← 2xy + b |
+| バッファロー | x ← \|x² − y²\| + a、y ← 2\|xy\| + b |
+
+- c を動かす型（z₀ = 0）と、ジュリア型（c を固定し、z₀ を画面の位置にする）
+- c を動かす型は約 10²⁹⁰ 倍まで。約 10¹¹ 倍までは double で直接反復し（WebAssembly、SIMD で 2 ピクセルずつ）、その先は摂動論（多倍長の参照軌道との差を double で追う。絶対値は差の符号を場合分けして正確に扱う diffabs）。ジュリア型は double のまま約 10¹³ 倍まで
+- 摂動論では、絶対値の中身の符号が変わらない範囲を 2×2 の行列でまとめて飛ばす BLA を使う（セルティックのコピーの周りで約 3.6 倍速い）。実軸のすぐ近くでは符号がすぐ変わって効かないので、そのときは自動で使わない
+- ランダムツアー、実軸上の小さなコピー（周期 8・40・100・230 の中心。周期 230 で約 10²⁷⁵ 倍）やセルティックのアンテナの先端へのダイブ、見どころへの移動
+- バーニングシップとバッファローは、虚部を下向きにとる（帆と炎が上を向く、よく知られた向き）。「計算」タブで切り替えられる
+- 実軸上ではどれも x ← x² + a になるので、実軸上の周期点（マンデルブロ集合と同じ値）に小さなコピーが並ぶ
+- 検証：`tools/verify/abs-check.js` が、ページの計算と多倍長での直接反復をピクセルごとに比べる。ピクセルより細かい所で値が乱れる点（斑点模様の所）は、どの方法でも値が定まらないので比較から外す
 
 ## マンデルバルブ（`mandelbulb/`）
 - 点を球座標で表し「長さを n 乗、角度を n 倍」して zⁿ の代わりにする White–Nylander の式（次数 n は 2〜16）
