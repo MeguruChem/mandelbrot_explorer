@@ -51,8 +51,11 @@ npm run build:wasm
 
 それぞれ SIMD 版と、SIMD の部分を除いた通常版の 2 つを作り、`WASM_SIMD_B64`・`WASM_B64`（エクスプローラー）と `ABS_SIMD_B64`・`ABS_B64`（バーニングシップ）に埋め込みます。
 
+### 2 つのエクスプローラーで共通のコード
+エクスプローラーとバーニングシップに共通する CSS と JavaScript は [`shared/`](shared/README.md) にあります。ページはビルドなしで動く 1 ファイルのままにするため、`npm run build:shared` が各ページの `BEGIN shared/…` と `END shared/…` の間に書き写します。共通部分は `shared/` のファイルを直してからこのコマンドを実行します。
+
 ### 検証ツール
-`tools/verify/` に、多倍長での直接反復による真値と、アプリのカーネルの値を照合するスクリプトがあります。使い方は [`tools/verify/README.md`](tools/verify/README.md) を見てください。
+`tools/verify/` に、多倍長での直接反復による真値と、アプリのカーネルの値を照合するスクリプトがあります。`regress.js` は 2 つの版の描画と見た目を 3 ページとも比べます。使い方は [`tools/verify/README.md`](tools/verify/README.md) を見てください。
 
 ## バーニングシップ・エクスプローラー（`burningship/`）
 z = x + iy、c = a + ib として、z² + c の途中で絶対値をとる 3 つのフラクタルを描きます。
