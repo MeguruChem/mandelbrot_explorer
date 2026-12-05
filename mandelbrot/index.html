@@ -2185,18 +2185,23 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   // limit rule stops growing (1e105) escape times can run far beyond it: near a period-124387 minibrot
   // at 1e187 they are about 730 000 against a rule of 103 000, which a 4-times probe (620 000) missed,
   // so a jump there by coordinates stayed black (user's report, -0.5444929... -0.5005722..., 1.8e190).
+  // The long probes try two more corners of the screen: a probe pixel near a deep minibrot can stay
+  // bounded for 6 million iterations while the rest of the view escapes at 4-5.6 million (user's
+  // report, -1.7805807... +0.0111325..., 1.19e155: the minibrot sat in the upper half).
+  const PROBE_AT = [[0.25, 0.25], [-0.25, -0.25], [0.25, -0.25]];
   function probeBlack() {
     const r = lastRef;
     if (!renderParams.pert || !r || r.escaped || r.id !== renderParams.refId) return;
     const Ld = Math.floor(zoomL());
-    if (probeL === Ld && probeN >= 2) return;
+    if (probeL === Ld && probeN >= PROBE_AT.length) return;
     let all = 0, black = 0;
     for (let i = 0; i < vals.length; i += 7) { all++; if (vals[i] === -1) black++; }
     if (black < all * 0.95) return;
     if (probeL !== Ld) { probeL = Ld; probeN = 0; }
     probeN++;
     refBoost = probeN === 1 ? 4 : 64; mainRef = null;
-    refHint = { cx: view.cx + 0.25 * W * view.scale, cy: view.cy + 0.25 * H * view.scale };
+    const [fx, fy] = PROBE_AT[probeN - 1];
+    refHint = { cx: view.cx + fx * W * view.scale, cy: view.cy + fy * H * view.scale };
     requestRender(0);
   }
   // Best next reference: the deepest pixel near the centre (an interior pixel if any,
