@@ -187,6 +187,72 @@ button.dive[aria-pressed="true"] { border-color: var(--accent); background: rgba
 button.dive[aria-pressed="true"] b { color: var(--accent); }
 #coordMsg { font-size: 12px; color: var(--muted); min-height: 1em; }
 #coordMsg.err { color: var(--warn); }
+
+/* Always-visible speed control (under the main buttons) */
+.speedrow { display: flex; align-items: center; gap: 10px; padding: 0 14px 12px; }
+.speedrow label { font-size: 11px; letter-spacing: 0.08em; color: var(--muted); white-space: nowrap; }
+.speedrow input { flex: 1 1 auto; min-width: 0; }
+.speedrow output { font-family: var(--font-num); font-size: 12px; white-space: nowrap; min-width: 6.4em; text-align: right; }
+.actions { padding-bottom: 10px; }
+.h-btns { display: flex; gap: 0; flex: none; align-self: flex-start; }
+.h-btns button.ghost { padding: 4px 6px; }
+#helpBtn.first { color: var(--accent-ink); background: var(--accent); font-weight: 700; animation: helpPulse 1.8s ease-in-out infinite; }
+@keyframes helpPulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent); } 60% { box-shadow: 0 0 0 8px transparent; } }
+@media (prefers-reduced-motion: reduce) { #helpBtn.first { animation: none; } }
+
+@media (min-width: 641px) { #panel { width: 320px; } }
+#hp-how > h3:first-of-type { border-top: 0; padding-top: 0; margin-top: 18px; }
+
+/* Help: a floating window beside the panel (not modal, so the tutorials can be followed) */
+#help {
+  position: absolute; z-index: 30;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  right: max(16px, env(safe-area-inset-right, 0px));
+  width: min(640px, calc(100% - 384px));
+  min-width: 340px;
+  display: flex; flex-direction: column;
+  background: var(--panel-solid);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+.h-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px 0 18px; border-bottom: 1px solid var(--line); flex: none; }
+.h-head h2 { font-size: 15px; margin: 0; padding-bottom: 10px; }
+.h-tabs { display: flex; gap: 4px; margin-left: 6px; align-self: flex-end; }
+.h-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 10px 9px; color: var(--muted); }
+.h-tabs button[aria-selected="true"] { color: var(--fg); font-weight: 700; border-bottom-color: var(--accent); }
+.h-close { margin-left: auto; margin-bottom: 8px; font-size: 15px; }
+.h-body { overflow-y: auto; padding: 6px 22px 28px; overscroll-behavior: contain; font-size: 13.5px; line-height: 1.8; }
+.h-body h3 { font-size: 15px; margin: 26px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.h-body .lead { margin: 14px 0 0; }
+.h-body p { margin: 8px 0; }
+.h-body b { color: var(--fg); font-weight: 700; }
+.h-body ul.plain { margin: 8px 0; padding-left: 1.2em; }
+.h-body ul.plain li { margin: 4px 0; }
+.h-body ol.steps { margin: 8px 0; padding-left: 1.4em; }
+.h-body ol.steps li { margin: 10px 0 14px; padding-left: 4px; }
+.h-body ol.steps li::marker { color: var(--accent); font-weight: 700; }
+.h-body figure { margin: 10px 0 4px; }
+.h-body figure img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); }
+.h-body figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.h-body figure.diagram svg { display: block; width: 100%; height: auto; max-height: 190px; }
+.h-body .math { overflow-x: auto; overflow-y: hidden; margin: 6px 0; }
+.h-body table.keys { border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+.h-body table.keys th { text-align: left; font-weight: 500; color: var(--muted); padding: 3px 16px 3px 0; white-space: nowrap; vertical-align: top; }
+.h-body table.keys td { padding: 3px 0; }
+kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: rgba(255,255,255,0.05); }
+.h-body mjx-container[display="true"] { margin: 6px 0 !important; }
+@media (max-width: 640px) {
+  #help {
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    bottom: auto; height: 64%;
+    left: max(10px, env(safe-area-inset-left, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    width: auto; min-width: 0;
+  }
+  .h-body { padding: 4px 16px 24px; }
+  .speedrow { padding-bottom: 10px; }
+}
 </style>
 
 <div id="app">
@@ -196,7 +262,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     <div class="p-fixed">
       <div class="p-head">
         <h1>マンデルブロ・エクスプローラー<small>z ← z² + c ／ 摂動論＋BLA＋拡張指数で 10⁷⁰⁰ 倍まで</small></h1>
-        <button class="ghost" id="toggle" aria-expanded="true" aria-controls="ptabs pbody">たたむ</button>
+        <div class="h-btns">
+          <button class="ghost" id="helpBtn" aria-haspopup="dialog" aria-controls="help" aria-expanded="false">ヘルプ</button>
+          <button class="ghost" id="toggle" aria-expanded="true" aria-controls="ptabs pbody">たたむ</button>
+        </div>
       </div>
       <div class="kind" role="group" aria-label="描く集合">
         <button id="kind-m" aria-pressed="true">マンデルブロ集合</button>
@@ -207,6 +276,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         <button class="primary" id="auto" aria-pressed="false">▶ 自動ズーム</button>
         <button id="tour">ランダムツアー開始</button>
         <button id="reset">全体に戻る</button>
+      </div>
+      <div class="speedrow">
+        <label for="speed" title="描画が追いつかないときは、この値を上限に自動で減速します">最高速度</label>
+        <input type="range" id="speed" min="0.3" max="5" step="0.1" value="1.2">
+        <output id="speedOut" for="speed"></output>
       </div>
       <div class="tabs" id="ptabs" role="tablist" aria-label="操作パネルの切り替え">
         <button role="tab" id="tab-explore" aria-controls="pane-explore" aria-selected="true">探索</button>
@@ -230,11 +304,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <label for="retarget">ターゲットを選び直す間隔 <output id="retargetOut"></output></label>
           <input type="range" id="retarget" min="0.1" max="3" step="0.1" value="0.5">
         </div>
-        <div class="field">
-          <label for="speed">自動ズームの最高速度 <output id="speedOut"></output></label>
-          <input type="range" id="speed" min="0.3" max="5" step="0.1" value="1.2">
-          <p class="note">描画が追いつかない深さでは、この値を上限に自動で減速します。</p>
-        </div>
         <hr>
         <ul class="hint">
           <li><b>ドラッグ</b> 移動（自動ズーム中もかじ取りできます）</li>
@@ -253,6 +322,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
             <small>目的地を中心に、半径を対数で並べた円環状の地図を先読みして計算し、画面はGPUでその地図から描きます。先読みが間に合う速さで進むので、描き直しを待たずにくっきり見えたまま潜れます。</small>
           </span>
         </label>
+        <div class="field">
+          <span class="lbl">かたちめぐり</span>
+          <button class="dive" id="shapeTour" type="button" aria-pressed="false"><b>かたちめぐりツアー（ランダム）</b><small>知っている形を 2〜3 個ランダムに選び、ミニブロの中のミニブロをたどって潜ります。途中で、選んだ形が埋め込みジュリア集合として順に現れます。</small></button>
+          <p class="note" id="shapeNote"></p>
+        </div>
         <div class="field">
           <span class="lbl">有名な点へダイブ</span>
           <div class="dives" id="dives"></div>
@@ -279,15 +353,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
           <span class="lbl">計算方式 <output id="engineOut"></output></span>
           <div class="meter"><i id="precBar"></i></div>
           <p class="note" id="precNote"></p>
-        </div>
-        <div class="field">
-          <label for="quality">描画品質</label>
-          <select id="quality">
-            <option value="exact">正確：すべてのピクセルを計算</option>
-            <option value="std">標準：なめらかな所は補間</option>
-            <option value="lite">軽量：解像度を半分にして補間を増やす</option>
-          </select>
-          <p class="note">4ピクセルおきの格子点だけ計算し、各点の「集合までの推定距離」の円がマス全体を覆うとき（＝マスの中に集合がなさそうなとき）だけ、中を補間します。補間は色の元の値ではなく、集合の外側でなめらかな「ポテンシャル」の上で行います。標準は推定距離そのもの、軽量はその4倍の円で判定します。自動ズーム中は格子点だけ計算して、なめらかに埋めます。</p>
         </div>
         <hr>
         <label class="check" for="powerSave">
@@ -354,11 +419,174 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         <select id="palette"></select>
       </div>
       <div class="field">
-        <label for="density">色の密度 <output id="densityOut"></output></label>
+        <label for="density"><span id="densLabel">色の密度</span> <output id="densityOut"></output></label>
         <input type="range" id="density" min="-4" max="1" step="0.05" value="-2.5">
+      </div>
+      <label class="check" for="autoDens">
+        <input type="checkbox" id="autoDens" checked>
+        <span>色の密度を自動で合わせる
+          <small>描くたびに、隣り合うピクセルの値の差と画面全体の値の幅を測って、砂嵐にも一色にもならない密度にします。ツアーやダイブの途中では、少しずつ追いかけます。</small>
+        </span>
+      </label>
+      <hr>
+      <div class="field">
+        <label for="quality">描画品質</label>
+        <select id="quality">
+          <option value="exact">正確：すべてのピクセルを計算</option>
+          <option value="std">標準：なめらかな所は補間</option>
+          <option value="lite">軽量：解像度を半分にして補間を増やす</option>
+          <option value="high">高画質：縦横2倍で計算して縮小（PC向け）</option>
+        </select>
+        <p class="note">細部のギザギザが気になるときは「高画質」（PC 向け）、重いときは「軽量」。</p>
       </div>
     </div>
   </aside>
+
+  <div id="help" role="dialog" aria-modal="false" aria-labelledby="helpTitle" hidden>
+    <div class="h-head">
+      <h2 id="helpTitle">ヘルプ</h2>
+      <div class="h-tabs" role="tablist" aria-label="ヘルプの切り替え">
+        <button role="tab" id="ht-use" aria-controls="hp-use" aria-selected="true">使い方</button>
+        <button role="tab" id="ht-how" aria-controls="hp-how" aria-selected="false" tabindex="-1">しくみ</button>
+      </div>
+      <button class="ghost h-close" id="helpClose" aria-label="ヘルプを閉じる">✕</button>
+    </div>
+    <div class="h-body" id="helpBody">
+      <section class="hpane" id="hp-use" role="tabpanel" aria-labelledby="ht-use">
+        <p class="lead">マンデルブロ集合を、画面の約 10⁷⁰⁰ 倍まで拡大して眺めるページです。自動で潜り続けるズームと、有名な場所へのダイブがあります。ヘルプを開いている間は自動ズームが止まります。閉じたあと「▶ 再開」で続きから進みます。</p>
+
+        <h3>画面と基本の操作</h3>
+        <ul class="plain">
+          <li><b>左上のパネル</b>（スマホでは下）：自動ズーム、ツアー、最高速度と、「探索」「行き先」「計算」のタブ。</li>
+          <li>パネル見出しの「<b>たたむ</b>」を押すと、タブとその中身が隠れて、主なボタンと最高速度だけが残ります（絵を広く見たいときに）。「<b>ひらく</b>」で元に戻ります。スマホでは、たたんだ状態で始まります。右上の「表示」パネルも、見出しを押すとたためます。</li>
+          <li><b>右上の「表示」</b>：配色、色の密度、描画品質。</li>
+          <li><b>右下</b>：倍率、中心の座標、反復上限、計算方式、状態。「−」で小さくできます。</li>
+        </ul>
+        <table class="keys">
+          <tr><th>ドラッグ</th><td>移動（自動ズーム中もかじ取りできます）</td></tr>
+          <tr><th>ホイール／ピンチ</th><td>拡大・縮小</td></tr>
+          <tr><th>ダブルクリック</th><td>その点を 3 倍に（Shift を押しながらで縮小）</td></tr>
+          <tr><th><kbd>Space</kbd></th><td>一時停止・再開</td></tr>
+          <tr><th><kbd>+</kbd> <kbd>−</kbd> ／ 矢印キー</th><td>拡大縮小 ／ 移動</td></tr>
+          <tr><th><kbd>Esc</kbd></th><td>このヘルプを閉じる</td></tr>
+        </table>
+
+        <h3>チュートリアル 1：有名な場所へダイブする</h3>
+        <ol class="steps">
+          <li>左のパネルの「<b>行き先</b>」タブを開き、「<b>タツノオトシゴの谷のミニブロ</b>」を押します。
+            <figure><img src="help/tut-dest.jpg" alt="行き先タブのダイブの一覧。タツノオトシゴの谷のミニブロのボタンが枠で示されている" width="1000" height="640" loading="lazy"><figcaption>「行き先」タブの「有名な点へダイブ」。</figcaption></figure></li>
+          <li>全体表示に戻り、目的地へまっすぐ潜っていきます。目的地の周りを先に計算しておく「指数マップ」のおかげで、くっきり見えたまま進みます。速さはパネル上部の「<b>最高速度</b>」でいつでも変えられます。
+            <figure><img src="help/tut-dive.jpg" alt="ダイブの途中。タツノオトシゴの谷の渦が画面いっぱいに見えている" width="1000" height="640" loading="lazy"><figcaption>潜っている途中（約 10⁸ 倍）。右下に倍率が出ます。</figcaption></figure></li>
+          <li>約 10¹⁵ 倍で、周期 998 の小さなマンデルブロ集合（ミニブロ）が画面の中央に現れて止まります。
+            <figure><img src="help/tut-arrive.jpg" alt="到着した所。画面中央に小さなマンデルブロ集合がある" width="1000" height="640" loading="lazy"><figcaption>到着。ここから手で潜ったり、ツアーを始めたりできます。</figcaption></figure></li>
+          <li>途中で画面に触れると一時停止します。見回したあと「<b>▶ 再開</b>」を押すと、元の目的地へ戻って続きを潜ります。</li>
+        </ol>
+
+        <h3>チュートリアル 2：ランダムツアーから寄り道する</h3>
+        <ol class="steps">
+          <li>「<b>ランダムツアー開始</b>」を押します。乱数で選んだ場所から、模様の細かい所を追いかけて自動で潜っていきます。
+            <figure><img src="help/tut-tour.jpg" alt="ランダムツアーの途中。ツアーのボタンと最高速度のスライダーが枠で示されている" width="1000" height="640" loading="lazy"><figcaption>ツアー中。最高速度のスライダーはパネルの上部にあり、たたんでも見えます。</figcaption></figure></li>
+          <li>気になる模様が見えたら、「<b>探索</b>」タブの「自動ズームの進み方」を「<b>中心にまっすぐ潜る</b>」に切り替えます。今度は、画面の中心へまっすぐ潜り続けます。
+            <figure><img src="help/tut-mode.jpg" alt="探索タブの自動ズームの進み方が、中心にまっすぐ潜るになっている" width="1000" height="640" loading="lazy"><figcaption>「自動ズームの進み方」を切り替えたところ。</figcaption></figure></li>
+          <li>潜りながら、気になる点が中心に来るように<b>ドラッグで少しずつ</b>調整します。速すぎるときは「最高速度」を下げ、じっくり見たいときは <kbd>Space</kbd> か「❚❚ 一時停止」で止めます。止めると、細部までだんだん描き直されます。</li>
+          <li>気に入った場所は、「行き先」タブの「<b>現在地を書き出す</b>」で座標をテキストにできます。あとで貼り付けて「この座標へ移動」で戻れます。</li>
+        </ol>
+
+        <h3>チュートリアル 3：かたちめぐりツアー</h3>
+        <ol class="steps">
+          <li>「行き先」タブの「<b>かたちめぐりツアー（ランダム）</b>」を押します。知っている形（三角の星くず、繭、三叉の枝、ゾウの渦、タツノオトシゴの渦 など）から 2〜3 個を選び、行き先を数秒で計算します。</li>
+          <li>全体表示から潜り始めます。ボタンの下に、たどる形と「次は何が出てくるか」が表示されます。</li>
+          <li>ミニブロに近づくたびに、その手前で次の形が<b>埋め込みジュリア集合</b>として現れ、その中心のさらに小さなミニブロへ進みます。最後のミニブロで止まります。押すたびに別の組み合わせになります。</li>
+        </ol>
+
+        <h3>チュートリアル 4：色と画質を変える</h3>
+        <figure><img src="help/tut-look.jpg" alt="表示パネル。配色、色の密度、描画品質が並んでいる" width="1000" height="640" loading="lazy"><figcaption>右上の「表示」パネル（スマホでは下のパネルの「表示」タブ）。</figcaption></figure>
+        <ul class="plain">
+          <li><b>配色</b>：6 種類から選べます。</li>
+          <li><b>色の密度</b>：既定では、描くたびに絵から自動で決めます（砂嵐にも一色にもならないように）。スライダーはその自動の値に掛ける倍率です。</li>
+          <li><b>描画品質</b>：「標準」はなめらかな所を補間して速く描きます。細い糸のギザギザが気になるときは「高画質」（PC 向け、縦横 2 倍で計算）、スマホで重いときは「軽量」。</li>
+          <li><b>ジュリア集合</b>：パネル上部の「ジュリア集合」を押すと、今の画面中心の c を使ったジュリア集合に切り替わります。ミニジュリア（マンデルブロ集合の奥に現れるジュリア集合の形）の付近で押すと、形がよく似ているのがわかります。</li>
+        </ul>
+      </section>
+
+      <section class="hpane" id="hp-how" role="tabpanel" aria-labelledby="ht-how" hidden>
+        <p class="note mj-note" id="mjNote" hidden>数式の表示に使う MathJax を読み込めませんでした。数式は TeX のまま表示しています。</p>
+
+        <h3>何を描いているか</h3>
+        <p>画面の各点を複素数 \(c\) とし、\(z_0 = 0\) から次の式を繰り返します。</p>
+        <div class="math">\[ z_{n+1} = z_n^2 + c \]</div>
+        <p>1 つの \(c\) について、この繰り返しで得られる点の列 \(z_0, z_1, z_2, \dots\) を、その \(c\) の<b>軌道</b>と呼びます。軌道がどこまでも遠くへ行く（発散する）か、有限の範囲にとどまるかで、\(c\) が集合の外か内かが決まります。</p>
+        <p>\(|z_n|\) が 1000 を超えたら「発散した」（集合の外）とします。反復上限まで超えなければ集合の内側とみなし、黒で塗ります。外側の点は、発散までの回数をなめらかにした値</p>
+        <div class="math">\[ \nu = n - \log_2 \log_2 |z_n| \]</div>
+        <p>で色を決めます。\(\sqrt{\nu}\) に「色の密度」\(d\) を掛けた値で配色を周期的にたどります（正確には、画面の \(\sqrt{\nu}\) の中央値 \(a\) を軸にして \((\sqrt{\nu} - a)\,d + \psi\)。密度が変わっても色が渦に沿って回らないようにするためです）。ジュリア集合では逆に \(c\) を固定し、\(z_0\) を画面の点にします。</p>
+
+        <h3>倍率の壁</h3>
+        <p>ふつうの計算に使う倍精度浮動小数点数（double）の有効数字は約 16 桁です。10¹³ 倍あたりで、隣り合うピクセルの \(c\) の差が double の刻みに埋もれ、画像がブロック状に崩れます（「計算」タブの「double だけで計算する」で確かめられます）。そこから先は、次の工夫を組み合わせて計算します。</p>
+
+        <h3>摂動論：参照軌道との差だけを計算する</h3>
+        <figure class="diagram">
+          <svg viewBox="0 0 520 195" role="img" aria-label="参照軌道 Z_n と、すぐ近くのピクセルの軌道 z_n。差 ε_n だけを double で追う">
+            <g fill="none" stroke-width="2">
+              <path d="M30 130 C 110 40, 200 150, 290 70 S 450 40, 500 110" stroke="var(--accent)"/>
+              <path d="M30 140 C 110 58, 200 168, 290 92 S 450 66, 500 134" stroke="#7fb3ff" stroke-dasharray="5 4"/>
+            </g>
+            <g fill="var(--accent)"><circle cx="30" cy="130" r="4"/><circle cx="160" cy="88" r="4"/><circle cx="290" cy="70" r="4"/><circle cx="420" cy="52" r="4"/></g>
+            <g fill="#7fb3ff"><circle cx="30" cy="140" r="4"/><circle cx="160" cy="108" r="4"/><circle cx="290" cy="92" r="4"/><circle cx="420" cy="80" r="4"/></g>
+            <g stroke="var(--fg)" stroke-width="1.2"><line x1="160" y1="90" x2="160" y2="106"/><line x1="290" y1="72" x2="290" y2="90"/><line x1="420" y1="54" x2="420" y2="78"/></g>
+            <g font-size="13" fill="var(--fg)" font-family="var(--font-num)">
+              <text x="24" y="24" fill="var(--accent)">Zₙ（参照軌道・多倍長）</text>
+              <text x="250" y="185" fill="#7fb3ff">zₙ = Zₙ + εₙ（ピクセル）</text>
+              <text x="428" y="68">εₙ</text>
+            </g>
+          </svg>
+        </figure>
+        <p>画面の中から 1 点 \(C\) を選び、その軌道 \(Z_n\) だけを多倍長で計算します（JavaScript の BigInt による固定小数点数。Web Worker で計算）。これを<b>参照軌道</b>と呼びます。画面のピクセルはどれも \(C\) のすぐ近くにあるので、その軌道は（しばらくの間）参照軌道のすぐそばを通ります。そこで、ピクセルごとには参照軌道からの「ずれ」だけを計算します。各ピクセル \(c = C + \delta\) の軌道を \(z_n = Z_n + \varepsilon_n\) と書くと、差 \(\varepsilon_n\) は</p>
+        <div class="math">\[ \varepsilon_{n+1} = 2 Z_n \varepsilon_n + \varepsilon_n^2 + \delta \]</div>
+        <p>を満たします。\(\varepsilon_n\) と \(\delta\) は小さいので、double で十分な相対精度が保てます。多倍長の計算は参照軌道の 1 本だけで、残りの何百万ピクセルは double の速さで計算できます。</p>
+        <p>ピクセルの軌道が 0 の近くを通ると、\(|Z_n + \varepsilon_n| < |\varepsilon_n|\) となり、差で持つ意味がなくなります。そのときは \(\varepsilon \leftarrow Z_n + \varepsilon_n\) として、参照軌道を最初（\(Z_0 = 0\)）から読み直します（リベース）。参照軌道が先に発散して足りなくなったピクセルは、その中に新しい参照点を置いて計算し直します（グリッチ修正）。</p>
+
+        <h3>BLA：反復をまとめて飛ばす</h3>
+        <p>\(|\varepsilon_n|\) が十分小さい間は \(\varepsilon_n^2\) が無視でき、1 回の反復は 1 次式になります。</p>
+        <div class="math">\[ \varepsilon_{n+1} \approx A\,\varepsilon_n + B\,\delta, \qquad A = 2Z_n,\; B = 1 \]</div>
+        <p>1 次式どうしの合成も 1 次式です。続く 2 つ \((A_x, B_x)\)、\((A_y, B_y)\) をまとめると</p>
+        <div class="math">\[ A = A_y A_x, \qquad B = A_y B_x + B_y \]</div>
+        <p>となり、これを繰り返して \(2^k\) 回分を 1 つにまとめた表を作ります（bilinear approximation, BLA）。それぞれには、近似が成り立つ \(|\varepsilon|\) の上限 \(R\) が付きます。1 回分は \(R = 2^{-24}|Z_n|\)、まとめたものは</p>
+        <div class="math">\[ R = \min\!\left(R_x,\ \frac{R_y - |B_x|\,|\delta|_{\max}}{|A_x|}\right) \]</div>
+        <p>です。計算中は \(|\varepsilon_n| < R\) を満たすいちばん大きな段で一気に飛ばします。深い所では、反復の大部分をこれで飛ばせます。表は参照軌道ごとに 1 回だけ作り、すべての Worker で共有します。</p>
+
+        <h3>拡張指数：10³⁰⁸ 倍の先へ</h3>
+        <p>double の指数には下限があり、およそ \(10^{-308}\) より小さい数は 0 になってしまいます。10³⁰⁸ 倍を超えると \(\delta\) や \(\varepsilon\) がこの下限を下回るので、仮数と指数を分けて持ちます。</p>
+        <div class="math">\[ x = m \cdot 2^{e} \qquad (m\ \text{は double},\ e\ \text{は整数}) \]</div>
+        <p>画面全体で共通の単位 \(2^G\) を使い、ピクセルの値はその単位で double に収まるようにします。反復のたびに桁を合わせる処理が要るので遅くなりますが、BLA と組み合わせて約 10⁷⁰⁰ 倍まで描けます。</p>
+
+        <h3>ミニブロの中のミニブロ（かたちめぐり）</h3>
+        <p>周期 \(p\) のミニブロの中心 \(n\)（\(z_p = 0\) となる点）の近くは、全体を縮めて回したコピーになっています。中心の軌道 \(z_1, \dots, z_{p-1}\) から</p>
+        <div class="math">\[ \lambda = \prod_{k=1}^{p-1} 2 z_k, \qquad \beta = 1 + \sum_{k=1}^{p-1} \frac{1}{\prod_{j=1}^{k} 2 z_j} \]</div>
+        <p>を作ると、コピーの大きさは \(1/|\beta\lambda^2|\) で、全体の点 \(c'\) はコピーの中の</p>
+        <div class="math">\[ c \approx n + \frac{c'}{\beta\lambda^2} \]</div>
+        <p>に対応します。\(c'\) に周期 \(q\) のミニブロの中心を入れると、そこには周期 \(pq\) のミニブロがあるので、ニュートン法で \(z_{pq}(c) = 0\) を解いて正確な中心を求めます。これを繰り返すと、どこまでも深いミニブロを狙って作れます。</p>
+        <p>全体からミニブロ \(c'\) へ潜ると、深さのおよそ半分の所で \(c'\) のジュリア集合とそっくりな形（埋め込みジュリア集合）が現れます。コピーの中でも同じことが起こるので、どの \(c'\) を選ぶかで途中に出てくる形を決められます。かたちめぐりは、この \(c'\) を形の一覧から選んでつないでいます。</p>
+
+        <h3>速く描くための工夫</h3>
+        <ul class="plain">
+          <li><b>補間</b>：4 ピクセルおきの格子点だけ先に計算します。各点の集合までの推定距離
+            \( d \approx \dfrac{|z_n|\ln|z_n|}{|dz_n/dc|} \)
+            の円がマス全体を覆うとき（＝マスの中に集合の細部がなさそうなとき）だけ、中を補間します。</li>
+          <li><b>WebAssembly と SIMD</b>：反復ループは AssemblyScript で書いて WebAssembly にしてあり、128bit SIMD 命令で隣り合う 2 ピクセルを同時に計算します。画面は行の帯に分けて、CPU のコア数だけの Web Worker で並列に計算します。</li>
+          <li><b>使い回し</b>：少し動かしただけのときは、前の絵の値をずらして使い、新しく見えた所だけを計算します。</li>
+          <li><b>指数マップ</b>（ダイブ）：目的地を中心に、半径 \(r_j = R_0\,e^{-(j+1/2)\delta}\)（\(\delta = 2\pi/N\)）の円を 1 行ずつ計算した地図を作っておきます。どの倍率の画面も、この地図を GPU が引き直すだけで描けるので、計算が画面の更新に追いつかなくても、くっきり見えたまま潜れます。</li>
+        </ul>
+
+        <h3>自動で決めているもの</h3>
+        <ul class="plain">
+          <li><b>反復上限</b>：倍率から決めた値で描き、上限ぎりぎりで発散した点が多ければ上げて描き直します。参照軌道が発散した回数も手がかりにします。</li>
+          <li><b>色の密度</b>：隣り合うピクセルの \(\sqrt{\nu}\) の差のうち大きい方から 10% の所を \(s\)、画面全体の \(\sqrt{\nu}\) の幅（2〜98%）を \(w\) として、
+            \( d = \min(0.25/s,\ 4/w) \)。
+            測るたびに目標が変わり、表示する密度は約 1 秒かけてなめらかに追いかけます。</li>
+        </ul>
+      </section>
+    </div>
+  </div>
 
   <div id="hud">
     <div class="hud-top">
@@ -483,6 +711,16 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       // dropped: it is the largest level, 40 bytes per iteration
       levels[0] = null;
       return { lc: lc, levels: levels, noDelta: !!noDelta };
+    }
+    // c' (the coordinates of a minibrot's own copy of the set) well inside its main cardioid: the
+    // fixed point's multiplier 1 - sqrt(1 - 4c') is under 0.8 in size. The margin covers the error
+    // of the linear map c -> c' (see inside), which grows as |c'|^2: the period-2 bulb is left out,
+    // as at its far side (|c'| ~ 1.2) points 0.95 of its radius from its centre were found to escape.
+    function knownInside(x, y) {
+      if (x * x + y * y > 0.6) return false;
+      const wr = 1 - 4 * x, wi = -4 * y, m = Math.sqrt(Math.hypot(wr, wi));
+      const a = Math.atan2(wi, wr) / 2, sr = 1 - m * Math.cos(a), si = -m * Math.sin(a);
+      return sr * sr + si * si < 0.64;
     }
     const blaStale = (T, lc, nd) => !T || T.noDelta !== !!nd || lc > T.lc || lc < T.lc - 6;
 
@@ -969,6 +1207,21 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       for (let j = 0; j < rows; j++) {
         const r = Math.exp(d.lnR0 - (d.row0 + j + 0.5) * d.delta), base = j * N;
         let k = 0;
+        // samples known to be inside the set (see inside): -1 without iterating
+        if (d.inK !== undefined) {
+          const rc = r * Math.exp(d.inK);
+          if (rc < 0.8) {
+            const [ur, ui] = d.inDir;
+            let all = true;
+            for (let q = 0; q < N; q++) {
+              const c = cosT[q], s = sinT[q];
+              if (knownInside(rc * (c * ur + s * ui), rc * (s * ur - c * ui))) out[base + q] = -1; else { out[base + q] = -4; all = false; }
+            }
+            if (all) continue;
+            for (let q = 0; q < N; q++) if (out[base + q] === -4) out[base + q] = f(r * cosT[q], r * sinT[q]);
+            continue;
+          }
+        }
         if (f2) for (; k + 1 < N; k += 2) f2(r * cosT[k], r * sinT[k], r * cosT[k + 1], r * sinT[k + 1], base + k);
         for (; k < N; k++) out[base + k] = f(r * cosT[k], r * sinT[k]);
       }
@@ -1046,6 +1299,19 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         f = (x, y) => ptJ(d.absX + (x + 0.5 - W / 2) * d.scale, d.absY - (y + 0.5 - H / 2) * d.scale, d.jcr, d.jci, d.maxIter);
       } else {
         f = (x, y) => ptD(d.absX + (x + 0.5 - W / 2) * d.scale, d.absY - (y + 0.5 - H / 2) * d.scale, d.maxIter);
+      }
+      if (d.inK !== undefined) {
+        // pixels known to be inside the set (see inside) are -1 without iterating
+        const f0 = f, f20 = f2, g0 = getDE, cx = W / 2 + d.inX, cy = H / 2 + d.inY, k = Math.exp(d.inK), [ur, ui] = d.inDir;
+        let wasIn = false;
+        const isIn = (x, y) => { const a = (x + 0.5 - cx) * k, b = -(y + 0.5 - cy) * k; return knownInside(a * ur + b * ui, b * ur - a * ui); };
+        f = (x, y) => { wasIn = isIn(x, y); return wasIn ? -1 : f0(x, y); };
+        getDE = () => wasIn ? 0 : g0();
+        if (f20) f2 = (x0, y0_, x1, y1_, v, dist, i) => {
+          if (!isIn(x0, y0_) && !isIn(x1, y1_)) { f20(x0, y0_, x1, y1_, v, dist, i); return; }
+          v[i] = f(x0, y0_); if (dist) dist[i] = getDE();
+          v[i + 1] = f(x1, y1_); if (dist) dist[i + 1] = getDE();
+        };
       }
       let out, smp = null;
       if (old) {
@@ -1251,9 +1517,14 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     { name: 'タツノオトシゴの谷のミニブロ', desc: '周期998の小さなマンデルブロ集合。約10¹⁵倍で画面の中央に収まります。',
       re: '-0.7436438870371588707780645434936425750476099623212550602138874474033224404448494804306928',
       im: '0.131825904205312292821097354874767265262988599679042974937476351239070314316971786617199063', end: 9.6e14, period: 998 },
-    { name: '渦の奥の極小ミニブロ', desc: 'タツノオトシゴの渦の中心から10⁻⁴²だけずれた所にある周期2288のコピー。約10⁸⁰倍で到着します（深いので数分かかります）。',
-      re: '-0.775683768009053797469483503934741045728220975848406541031222998345005309334156230126209135',
-      im: '0.136467368294690124733274409617848765197764930699273757038258544571569905809469720662121643', end: 4.2e80, period: 2288 },
+    { name: '三角星くずの回廊', desc: '周期440のミニブロ（約10¹⁷倍）の先へ進み、10⁴⁰〜10⁵²倍で、三角の塊が輪やらせんに並ぶ星くずのような埋め込みジュリア集合の中を抜けて、約4.4×10⁷²倍で周期50898のミニブロに着きます。',
+      re: '-0.5444929266754354320124699713368010973558170856474158031253917657284742322513133371142789504230891619729533795965376111685046117575618253732193124154705369179360',
+      im: '-0.5005722191384943533063817609796072215954229661994999877563550740618263047508899426175290703850641210875016635244012975149443089285637973364671862846907397285466', end: 4.38e72,
+      // iteration limits from the escape times on the path (tools/verify/kernel.js --image, 200x140):
+      // each step >= 1.25x the largest escape time up to the next step
+      iterTable: [[0, 0], [30, 30000], [32, 41000], [35, 52000], [38, 64000], [40, 80000], [50, 95000], [52, 110000],
+        [54, 125000], [56, 140000], [58, 165000], [62, 200000], [64, 210000], [66, 260000], [68, 310000], [69, 370000],
+        [70, 710000], [71, 1000000], [72, 3200000], [72.4, 4000000]] },
     { name: 'ミニブロ→ミニジュリア→ミニブロ', desc: '周期2288のミニブロ（約10⁸¹倍）のすぐ脇を抜け、約10³⁸⁴倍で埋め込みジュリア集合を通り、約10⁶⁸⁷倍で周期82305のミニブロに着きます。ジュリア集合はちょうど2つのミニブロの中間の深さに現れます。標準の速さだと約30分、速さを最大にすると約8分で着きます。',
       re: '-0.77568376800905379746948350393474104572822097584840654103122299834500530933415622979909209029791471786959367815875386849926878401223696534967282093781059308995586201894018239955244696703386803991647329027825600908979102976964355895724549400457503479558604192488594546412386977617868264104532179052454263417697127282678485989407475963312455451333527462048418497425946378699945765187775610661133201267682226307625631985492077798892446971751337548070216966269436411892510458443399845394859712731064650463225999427312464639342684358382035676170101957702875116029644225951604161711590635359536804751242034178041018081982093100369345302951393573877390369619667661365330087748921669364472185495721614127023116702855034914659434381675',
       im: '0.13646736829469012473327440961784876519776493069927375703825854457156990580946971966157286026083103749868895392069015852860705646873054099571771263038613505671325358170579227525961490677739094168667278155149596570120664494212854494955680211394008207601756475907623542089819727843271629654641764238989561122359162997326093442365109730044823969492573053577460186008540422089839019477460526742429342333705450061401881922301693508935339599764826443816284149681774219982035262048750128461915569249252897189650125885159944452896060985365317957262764402913231572710101482529902236680130182885769866380704487458930544631655910508087673131181787471547285633244121832771467159488554406353089088365626629678940087764875130280840213232875', endL: 686.65,
@@ -1267,6 +1538,178 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
         [600, 400000], [605, 500000], [640, 500000], [645, 600000], [660, 600000], [665, 750000], [672, 750000], [675, 900000],
         [678, 1000000], [680, 1500000], [684, 2500000], [686, 4000000]] },
   ];
+
+  /* ================= Shapes for the shape tour =================
+     Minibrot nuclei of the main set (period q, size 10^-L). Zooming to one, its Julia set appears
+     at about half the depth. path: the known minibrots on its own way down ([depth, period]);
+     "三角の星くず" (triangle stardust) and "繭" are dust-like embedded Julia sets met on routes found while exploring
+     (tools/verify/coords/onigiri-route-p3818.txt, user-new-1.1897e155.txt). */
+  const SHAPES = [
+    { name: '三角の星くず', desc: '探索中に見つかった形。三角の塊が三つ四つ寄り集まった、塵のような埋め込みジュリア集合。周期440のミニブロの先、約10³⁰〜10⁴⁰倍。', q: 3818, L: 43.4, path: [[17.2, 440], [43.4, 3818]],
+      re: '-0.544492926675435432012469971336807540952526282557044310449706238310166107434821556783764962',
+      im: '-0.500572219138494353306381760979264760005380973227123893582440763179857308990341208050307348' },
+    { name: '繭', desc: '探索中に見つかった形。入れ子の楕円が二つ並ぶ繭のような模様。周期602のミニブロの先、約10²⁵倍。', q: 3114, L: 34.7, path: [[15.6, 602], [34.7, 3114]],
+      re: '-1.780580793865076155412424595071504355376740523479124832389773914752811207822791390904412199',
+      im: '0.011132567777683269255862310027430300756913655102770056813718014920861260347069528319763744' },
+    { name: '三叉の枝', desc: '三本の枝が一点で出会う形が、枝分かれしながら続く。', q: 126, L: 31.9,
+      re: '-0.101096363845622094184368680362919427773178252312415631139930379037209959421846874121297535',
+      im: '-0.956286510809141430151520131993171791823891440916482094532019626684825288751480349365886091' },
+    { name: 'ゾウの渦', desc: 'ゾウの鼻のような渦がうねる形。', q: 154, L: 12.8,
+      re: '0.286931864960224693184675770203990964612359565375769900696154775849399828637341732289849439',
+      im: '0.014286685254719551424055604712751578668868205478814648145112216299774521290841904871935448' },
+    { name: '双子の渦', desc: '左右に渦が二つ並び、とげが四方へ伸びる形。', q: 395, L: 8.8,
+      re: '-1.250659209466222014148269034776345583650132036771859211775918228649731345162699156416233135',
+      im: '0.020120147680640102634186500103574428406946445575903211678984533078686314370847282979821149' },
+    { name: 'タツノオトシゴの渦', desc: 'タツノオトシゴの尾のような二重の渦。', q: 39, L: 5.7,
+      re: '-0.743642301657885946118597319433777835874198977270059896706943521634480043306796604310285325',
+      im: '0.131826519812594723499193012305519151310169161798284249052611281387975707833942692837207366' },
+    { name: '小枝', desc: '丸い実をつけた小枝のような形。', q: 4, L: 2.1,
+      re: '-0.156520166833755061798986650787819313900106498358888140033308749692792194783621709321985787',
+      im: '1.032247108922831801671601532430193793578224208745628533758218212762335187102835084650440408' },
+    { name: 'ジェット機', desc: '一直線に丸が並ぶ、ジェット機のような形。', q: 3, L: 1.7,
+      re: '-1.754877666246692760049508896358528691894606617772793143989283970646080655128081090738227092',
+      im: '0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' },
+  ];
+  // Shape tour: a random route of nested minibrots. Plain JS with no dependencies: the same text
+  // runs in node (tests) and, through Function.prototype.toString, as a Web Worker in the page.
+  //
+  // Each shape is a minibrot nucleus c_s of the main set (period q_s, size 10^-L_s). Zooming to it
+  // from the whole set, the embedded Julia set J(c_s) appears at about half its depth. A route
+  // starts at one shape's minibrot (nucleus n, period p) and puts the next shape into the copy of the
+  // current minibrot at the same relative place (tuning):
+  //   estimate  c = n + c_s / (beta lambda^2),
+  //   lambda = prod_{k=1}^{p-1} 2 z_k,  beta = 1 + sum_{k=1}^{p-1} 1 / prod_{j<=k} 2 z_j,
+  // then Newton's method on z_{p q}(c) = 0 (the copy's minibrot has period p q). The size of a
+  // minibrot is 1 / |beta lambda^2|; lambda leaves the double range, so lambda and beta are
+  // floating numbers with BigInt mantissas. The estimate is good when the current minibrot is far
+  // smaller than the new shape's (deeper shapes first); a failed Newton run is noticed by the depth
+  // (it lands on the current minibrot again) and that shape is skipped.
+  function shapeRouteMain(shapes, opts, progress) {
+    const bitLen = (x) => { if (x < 0n) x = -x; if (x === 0n) return 0; const h = x.toString(16); return (h.length - 1) * 4 + (32 - Math.clz32(parseInt(h[0], 16))); };
+    const absB = (x) => (x < 0n ? -x : x);
+    function decToFixed(s, P) {
+      const m = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(s.trim());
+      const v = (BigInt((m[2] || '') + (m[3] || '') || '0') << BigInt(P)) / 10n ** BigInt((m[3] || '').length);
+      return m[1] === '-' ? -v : v;
+    }
+    function fixedToDec(x, P, digits) {
+      const neg = x < 0n; if (neg) x = -x;
+      const Pb = BigInt(P), ip = x >> Pb, frac = x - (ip << Pb);
+      return (neg ? '-' : '') + ip.toString() + '.' + ((frac * 10n ** BigInt(digits)) >> Pb).toString().padStart(digits, '0');
+    }
+    // complex floating numbers (re + i im) 2^e, mantissas of about K bits
+    let K = 200;
+    function norm(a) {
+      const bl = Math.max(bitLen(a.re), bitLen(a.im));
+      if (bl === 0) return { re: 0n, im: 0n, e: 0 };
+      const sh = bl - K;
+      if (sh > 0) return { re: a.re >> BigInt(sh), im: a.im >> BigInt(sh), e: a.e + sh };
+      if (sh < 0) return { re: a.re << BigInt(-sh), im: a.im << BigInt(-sh), e: a.e + sh };
+      return a;
+    }
+    const bf = (re, im, e) => norm({ re, im, e });
+    const mul = (a, b) => norm({ re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re, e: a.e + b.e });
+    function recip(a) {
+      const d = a.re * a.re + a.im * a.im, s = BigInt(3 * K);
+      return norm({ re: (a.re << s) / d, im: (-a.im << s) / d, e: -a.e - 3 * K });
+    }
+    function add(a, b) {
+      if (a.re === 0n && a.im === 0n) return b;
+      if (b.re === 0n && b.im === 0n) return a;
+      if (a.e < b.e) [a, b] = [b, a];
+      const d = a.e - b.e;
+      if (d > K + 8) return a;
+      return norm({ re: (a.re << BigInt(d)) + b.re, im: (a.im << BigInt(d)) + b.im, e: b.e });
+    }
+    const log2Of = (a) => { const sh = Math.max(0, Math.max(bitLen(a.re), bitLen(a.im)) - 60); return a.e + sh + Math.log2(Math.hypot(Number(a.re >> BigInt(sh)), Number(a.im >> BigInt(sh)))); };
+    // 1 / (beta lambda^2) at the nucleus (x, y) of period p (P fraction bits)
+    function scaleOf(x, y, p, P) {
+      const Pb = BigInt(P), P1 = BigInt(P - 1);
+      let zr = 0n, zi = 0n, lam = bf(1n, 0n, 0), beta = bf(1n, 0n, 0);
+      for (let k = 1; k < p; k++) {
+        const t = (((zr + zi) * (zr - zi)) >> Pb) + x;
+        zi = ((zr * zi) >> P1) + y; zr = t;
+        lam = mul(lam, bf(zr, zi, 1 - P));
+        if (log2Of(lam) < K + 16) beta = add(beta, recip(lam));   // later terms are far below 1
+        if ((k & 16383) === 0 && progress) progress();
+      }
+      return recip(mul(beta, mul(lam, lam)));
+    }
+    // Newton's method for z_p(c) = 0 from (x, y); null if the orbit escapes or it does not settle
+    function newton(x, y, p, P) {
+      const Pb = BigInt(P), P1 = BigInt(P - 1), ONE = 1n << Pb, LIM = 4n << Pb;
+      for (let it = 0; it < 24; it++) {
+        let zr = 0n, zi = 0n, dr = 0n, di = 0n;
+        for (let n = 0; n < p; n++) {
+          const ndr = ((zr * dr - zi * di) >> P1) + ONE, ndi = (zr * di + zi * dr) >> P1;
+          const nzr = (((zr + zi) * (zr - zi)) >> Pb) + x, nzi = ((zr * zi) >> P1) + y;
+          zr = nzr; zi = nzi; dr = ndr; di = ndi;
+          if (absB(zr) > LIM || absB(zi) > LIM) return null;
+          if ((n & 16383) === 0 && progress) progress();
+        }
+        const den = (dr * dr + di * di) >> Pb;
+        if (den === 0n) return null;
+        const sr = (((zr * dr + zi * di) >> Pb) << Pb) / den, si = (((zi * dr - zr * di) >> Pb) << Pb) / den;
+        x -= sr; y -= si;
+        if (Math.max(bitLen(sr), bitLen(si)) < 40) return { x, y };
+      }
+      return null;
+    }
+    const rnd = opts.random || Math.random;
+    const maxPeriod = opts.maxPeriod || 160000, maxSegs = opts.maxSegs || 3;
+    // precision for the whole route: about twice the bits of the deepest possible size
+    const Lmax = shapes.reduce((s, g) => s + g.L, 0);
+    const P = Math.max(256, 2 * Math.ceil((Lmax + 8) / 0.30103) + 96);
+    const pick = (list) => list[Math.floor(rnd() * list.length)];
+
+    // the first shape: one deep enough to have something after it (or the one asked for)
+    const firsts = opts.first !== undefined ? [shapes[opts.first]] : shapes.filter((g) => g.L >= (opts.minFirstL || 8));
+    const g0 = pick(firsts), i0 = shapes.indexOf(g0);
+    const r = newton(decToFixed(g0.re, P), decToFixed(g0.im, P), g0.q, P);
+    if (!r) return { error: 'first' };
+    let x = r.x, y = r.y, p = g0.q;
+    const order = [i0];
+    const stages = (g0.path || [[g0.L, g0.q]]).map(([L, q], j, a) => ({ L, p: q, shape: j === a.length - 1 ? i0 : -1 }));
+    K = 200;
+    let sLast = scaleOf(x, y, p, P), D = -log2Of(sLast) * 0.30103;
+    stages[stages.length - 1].L = D;
+    const forced = opts.then ? opts.then.slice() : null;
+    while (order.length < maxSegs) {
+      // shapes that fit: the period stays within the limit and the shape is clearly shallower
+      let cand = forced ? (forced.length ? [forced.shift()] : [])
+        : shapes.map((g, i) => i).filter((i) => p * shapes[i].q <= maxPeriod && shapes[i].L < D - 3 && i !== order[order.length - 1]);
+      let added = false;
+      while (cand.length) {
+        // deeper shapes are shown longer: chosen in proportion to their depth
+        let u = rnd() * cand.reduce((t, k) => t + shapes[k].L, 0), j = 0;
+        while (j < cand.length - 1 && (u -= shapes[cand[j]].L) > 0) j++;
+        const i = cand.splice(j, 1)[0], h = shapes[i];
+        K = Math.max(200, Math.ceil((h.L + 12) / 0.30103) + 64);
+        const sK = scaleOf(x, y, p, P);
+        const off = mul(bf(decToFixed(h.re, K), decToFixed(h.im, K), -K), sK);
+        const sh = off.e + P;
+        const ex = x + (sh >= 0 ? off.re << BigInt(sh) : off.re >> BigInt(-sh));
+        const ey = y + (sh >= 0 ? off.im << BigInt(sh) : off.im >> BigInt(-sh));
+        const nr = newton(ex, ey, p * h.q, P);
+        if (!nr) continue;
+        K = 200;
+        const s2 = scaleOf(nr.x, nr.y, p * h.q, P), D2 = -log2Of(s2) * 0.30103;
+        if (!(Math.abs(D2 - (D + h.L)) < 1.5)) continue;   // landed somewhere else (usually back on n)
+        for (const [L, q] of (h.path || [[h.L, h.q]]).slice(0, -1)) stages.push({ L: D + L, p: p * q, shape: -1 });
+        x = nr.x; y = nr.y; p *= h.q; D = D2; sLast = s2;
+        stages.push({ L: D, p, shape: i });
+        order.push(i);
+        added = true;
+        break;
+      }
+      if (!added) break;
+    }
+    const digits = Math.ceil(D + 24);
+    // direction of the last minibrot's scale 1 / (beta lambda^2): its own coordinate is
+    // c' = (c - n) conj(dir) 10^L (used to skip its interior)
+    const ss = Math.max(0, Math.max(bitLen(sLast.re), bitLen(sLast.im)) - 60), dre = Number(sLast.re >> BigInt(ss)), dim = Number(sLast.im >> BigInt(ss)), dh = Math.hypot(dre, dim);
+    return { re: fixedToDec(x, P, digits), im: fixedToDec(y, P, digits), period: p, L: D, dir: [dre / dh, dim / dh], order, stages };
+  }
 
   /* ================= State ================= */
   const canvas = $('view');
@@ -1306,7 +1749,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   } catch (_) { powerSave = false; }
   try {
     const q = localStorage.getItem('mb.quality');
-    if (q === 'exact' || q === 'std' || q === 'lite') quality = q;
+    if (q === 'exact' || q === 'std' || q === 'lite' || q === 'high') quality = q;
     else if (window.matchMedia('(max-width: 640px)').matches || (navigator.hardwareConcurrency || 4) <= 4) quality = 'lite';
   } catch (_) {}
   let useBla = true, statIters = 0, statSkip = 0, lastSkipFrac = -1, lastPertMs = 0;
@@ -1363,7 +1806,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   // Limit learnt from the reference orbit (see useRef): { n, L } = at least n iterations from
   // depth L - 1 down to L + 30 (escape times only grow deeper along a path). probeL: the depth
   // (whole decades) already probed with a longer reference; refBoost: length factor for the next one.
-  let refFloor = null, probeL = NaN, refBoost = 1;
+  let refFloor = null, probeL = NaN, probeN = 0, refBoost = 1;
   const refFloorAt = (L) => refFloor && L >= refFloor.L - 1 && L <= refFloor.L + 30 ? refFloor.n : 0;
   // L = log10(zoom)
   function iterRule(L0) {
@@ -1410,8 +1853,11 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     let next = cur;
     if (near > all * 0.01) next = cur * 2;
     else if (maxEsc * 1.3 + 200 < cur * 0.6) next = Math.max(maxEsc * 1.3 + 200, cur / 1.5, 200);
-    const rule = iterRule(zoomL()).formula;
-    autoIter = Math.min(rule * 8, Math.max(rule / 4, next / iterMult));
+    // the cap follows the floor too: past 1e105 the rule stays at ~100 000 while a floor from an
+    // escaped reference can be far above it, and the escape times near a deep minibrot higher still
+    // (1e190: floor 1.57 million, pixels escaping at 3.2 million). 4 million at most, as in the dives.
+    const rr = iterRule(zoomL()), rule = rr.formula;
+    autoIter = Math.min(Math.max(rule, rr.floor) * 8, 4e6 / iterMult, Math.max(rule / 4, next / iterMult));
     return iterMult * autoIter > cur * 1.05;
   }
   function doubleLimitScale() {
@@ -1458,7 +1904,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     view.cx = view.cy = 0;
     target = null; refHint = null; mainRef = null; critRef = null; limitHit = false;
     baseView = null; doneScale = 0; iterFloor = 0; iterPow = 0; iterTable = null; renderEma = 0;
-    autoIter = 0; lastDone = null; refFloor = null; probeL = NaN; refBoost = 1;
+    autoIter = 0; lastDone = null; refFloor = null; probeL = NaN; probeN = 0; refBoost = 1;
     stopExp(false);
     setAnchorD();
     requestRender(0);
@@ -1509,10 +1955,19 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   }
 
   /* ================= Sizing ================= */
+  // canvas pixels per CSS pixel: lite half the screen resolution; high twice (supersampling: the
+  // browser shrinks the picture to the screen, averaging about 4 samples per pixel), capped at about
+  // 9 million pixels (4K) so a large or high-density screen does not get 16 times the work
+  function resFactor(r) {
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    if (quality === 'lite') return d * 0.5;
+    if (quality === 'high') return Math.max(d, Math.min(2 * d, Math.sqrt(9e6 / Math.max(1, r.width * r.height))));
+    return d;
+  }
   function resize(force) {
     const oldRef = W ? refScale() : 0;
-    DPR = Math.min(window.devicePixelRatio || 1, 2) * (quality === 'lite' ? 0.5 : 1);
     const r = canvas.getBoundingClientRect();
+    DPR = resFactor(r);
     const nW = Math.max(1, Math.round(r.width * DPR)), nH = Math.max(1, Math.round(r.height * DPR));
     if (force !== true && nW === W && nH === H) return;
     W = nW; H = nH;
@@ -1540,16 +1995,24 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   function startRender() {
     // Reuse the last finished picture when the view only moved (snapped to whole pixels) or only
     // the iteration limit changed: shift the old values and compute just the pixels that are new.
+    // lastDone stays valid while such a picture is being completed (its other pixels are exact and
+    // the missing ones are marked -3), so moving again before it finishes still reuses it.
     let reuse = null;
-    if (lastDone && baseView && !autozoom && !anim && view.scale === lastDone.scale && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey()) {
+    const prev = lastDone && baseView && !autozoom && !anim && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey() ? lastDone : null;
+    if (prev && view.scale === prev.scale) {
       const dx = Math.round((view.cx - baseView.cx) / view.scale), dy = Math.round(-(view.cy - baseView.cy) / view.scale);
       if (Math.abs(dx) < W && Math.abs(dy) < H) {
         view.cx = baseView.cx + dx * view.scale;
         view.cy = baseView.cy - dy * view.scale;
-        reuse = { dx, dy, maxIter: lastDone.maxIter };
+        reuse = { dx, dy, maxIter: prev.maxIter };
       }
+    } else if (prev) {
+      // a small zoom (within 2x, the old picture still covering most of the screen): its scaled
+      // copy is a better placeholder than the coarse preview pass, so that pass is skipped
+      const k = prev.scale / view.scale, ox = Math.abs(view.cx - baseView.cx) / view.scale, oy = Math.abs(view.cy - baseView.cy) / view.scale;
+      if (k > 0.5 && k < 2 && ox < W / 3 && oy < H / 3) skipPreview = true;
     }
-    lastDone = null;
+    if (!reuse) lastDone = null;
     if (!autoRerunPending) autoReruns = 0;
     autoRerunPending = false;
     rebaseAnchor();
@@ -1566,14 +2029,25 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const pert = !dblOnly && Lz >= Math.log10(DEEP_ZOOM);
     renderParams = { cx: 0, cy: 0, absX: anchorD.x, absY: anchorD.y, scale: view.scale, maxIter: maxIterFor(Lz), pert, G, critId: 0, refId: 0, ox: 0, oy: 0, wasm: useWasm, simd: useSimd, interior: useInterior,
       julia: !!julia, jcr: julia ? julia.cr : 0, jci: julia ? julia.ci : 0 };
+    if (inside && !julia) {
+      // the minibrot in pixels from the screen centre (the anchor is the centre after rebaseAnchor)
+      const lnRpx = inside.lnS - G * Math.LN2 - Math.log(view.scale);   // ln of its size in pixels
+      if (lnRpx > 0 && lnRpx < 30) {
+        const d = P - inside.P;
+        const kx = d >= 0 ? inside.x << BigInt(d) : inside.x >> BigInt(-d);
+        const ky = d >= 0 ? inside.y << BigInt(d) : inside.y >> BigInt(-d);
+        const X = fixedToDbl(kx - anchor.x, P + G) / view.scale, Y = -fixedToDbl(ky - anchor.y, P + G) / view.scale, R = 2 * Math.exp(lnRpx);
+        if (Math.abs(X) < W + R && Math.abs(Y) < H + R) Object.assign(renderParams, { inX: X, inY: Y, inK: -lnRpx, inDir: inside.dir });
+      }
+    }
     const quick = autozoom || anim;
     // a pass = sample grid + interpolation tolerance (in palette cycles; Infinity = interpolate all)
     const qg = pert ? (DPR >= 2 ? 3 : 2) : (DPR >= 2 || W * H > 2.5e6 ? 2 : 1);
     // final pass: interpolate a cell when (distance estimate x factor) covers it. 1/4 would be Koebe's
     // guaranteed bound but leaves almost nothing to interpolate when deep; 1 measured as visually
     // lossless at about 2x. At shallow zoom (plain double) the extra derivative costs more than it saves.
-    let finalTol = { exact: 0, std: 1, lite: 4 }[quality];
-    if (!pert && quality === 'std') finalTol = 0;
+    let finalTol = { exact: 0, std: 1, lite: 4, high: 1 }[quality];
+    if (!pert && (quality === 'std' || quality === 'high')) finalTol = 0;
     // while zooming: one coarse pass. When paused: preview, then progressively finer passes
     // (lite: x4 then x1, so a paused lite view still sharpens to the standard result).
     passes = quick ? [{ grid: quality === 'lite' ? qg + 1 : qg, tol: Infinity }]
@@ -1582,6 +2056,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (skipPreview && !quick && passes.length > 1) passes.shift();
     skipPreview = false;
     renderParams.dens = density;
+    if (rowDone.length !== H) rowDone = new Uint8Array(H); else rowDone.fill(0);
     passIdx = 0;
     renderBusy = true;
     renderStart = performance.now();
@@ -1602,6 +2077,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       if (nm < om) { for (let i = 0; i < nv.length; i++) if (nv[i] >= nm) { nv[i] = -1; lowered = true; } }
       else if (nm > om) { for (let i = 0; i < nv.length; i++) if (nv[i] === -1) nv[i] = -3; }
       vals = nv;
+      lastDone.maxIter = nm;
       if (lowered) colorRows(0, H);
       passes = [{ grid: 1, tol: 0, reuse: true }];
       totalStrips = Math.ceil(H / 16);
@@ -1732,6 +2208,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       vals.set(d.buf, d.y0 * W);
       if (d.S && phase === 'pass') passSamples.set(d.y0, { S: d.S, D: d.D });
       colorRows(d.y0, d.y1);
+      rowDone.fill(1, d.y0, d.y1);
       outstanding--;
       if (phase === 'pass') doneStrips++;
       if (outstanding === 0) {
@@ -1788,6 +2265,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     });
   }
   function colorRows(y0, y1) {
+    const co = colOff();
     const im = bctx.createImageData(W, y1 - y0);
     const px = im.data;
     const off = y0 * W, n = (y1 - y0) * W;
@@ -1795,7 +2273,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const v = vals[off + i], p = i * 4;
       if (v < 0) { px[p] = INSIDE[0]; px[p + 1] = INSIDE[1]; px[p + 2] = INSIDE[2]; }
       else {
-        let t = Math.sqrt(v) * density;
+        let t = Math.sqrt(v) * density + co;
         t -= Math.floor(t);
         const j = ((t * LUT_N) | 0) * 3;
         px[p] = lut[j]; px[p + 1] = lut[j + 1]; px[p + 2] = lut[j + 2];
@@ -1804,6 +2282,126 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     }
     bctx.putImageData(im, 0, y0);
     baseVersion++;
+  }
+
+  /* ================= Automatic colour density =================
+     The colour is sqrt(nu) * density taken cyclically along the palette (nu = smooth escape count).
+     How much density a view needs varies by over 100 times (near an embedded Julia set the values change
+     fast from pixel to pixel; deeper, at its centre, the whole screen spans a tiny range), so it can be
+     set from the picture: the per-pixel change of sqrt(nu) for the steepest 10% of neighbouring pixel
+     pairs (per CSS pixel) and the spread of sqrt(nu) over the screen (2nd..98th percentile). The density
+     is the smaller of 0.25 colour cycles per pixel on that steep 10% (more turns into "sand") and
+     4 cycles over the spread (more gives tight stripes; much less shows nothing). The slider then
+     multiplies it (its default position = x1). */
+  const DENS_SLIDER0 = -2.5, DENS_STEEP = 0.25, DENS_CYCLES = 4;
+  let autoDens = true, densAuto = 0;
+  try { autoDens = localStorage.getItem('mb.autoDens') !== '0'; } catch (_) {}
+    let densMed = 0, aGoal = 0, aShown = 0, psi = 0, offPainted = 0;
+  const densMult = () => Math.pow(10, (+$('density').value - DENS_SLIDER0) / 2);
+  function densityFor(steps, ts) {
+    densMed = 0;
+    if (ts.length < 200 || steps.length < 100) return 0;
+    steps.sort((a, b) => a - b); ts.sort((a, b) => a - b);
+    const q = (a, f) => a[Math.min(a.length - 1, Math.floor(f * a.length))];
+    const steep = q(steps, 0.9), spread = q(ts, 0.98) - q(ts, 0.02);
+    densMed = q(ts, 0.5);   // middle value: the pivot of the colours (smoothDensity)
+    const dSteep = steep > 0 ? DENS_STEEP / steep : Infinity, dSpread = spread > 0 ? DENS_CYCLES / spread : Infinity;
+    const d = Math.min(dSteep, dSpread);
+    return isFinite(d) ? Math.min(1e4, Math.max(1e-4, d)) : 0;
+  }
+  // the finished picture: neighbours one sample apart (the grid of a coarse pass while zooming)
+  function measurePicture() {
+    const D = Math.max(1, lastStep), steps = [], ts = [];
+    for (let y = 0; y < H; y += 3 * D) for (let x = 0; x + D < W; x += 3 * D) {
+      const a = vals[y * W + x], b = vals[y * W + x + D];
+      if (a >= 0) ts.push(Math.sqrt(a));
+      if (a >= 0 && b >= 0) steps.push(Math.abs(Math.sqrt(b) - Math.sqrt(a)) / D * DPR);
+    }
+    return densityFor(steps, ts);
+  }
+  // the exponential map: rings on screen, chosen in proportion to the area they cover; neighbouring
+  // samples on a ring are r delta apart
+  function measureExp() {
+    const N = exp.N, steps = [], ts = [], rc = cornerR(view.scale), need = Math.ceil(expRowFor(0.5 * view.scale));
+    for (let i = 0; i < 48; i++) {
+      const r = rc * Math.sqrt((i + 0.5) / 48), row = Math.round(expRowFor(r));
+      if (row < 0 || row > need) continue;
+      const ring = row % exp.HT;
+      if (exp.got[ring] !== row) continue;
+      const px = r / view.scale * exp.delta;                   // screen pixels between neighbouring samples
+      for (let k = 0; k < N - 1; k += Math.max(1, N >> 6)) {
+        const a = exp.store[ring * N + k], b = exp.store[ring * N + k + 1];
+        if (a >= 0) ts.push(Math.sqrt(a));
+        if (a >= 0 && b >= 0 && px > 0) steps.push(Math.abs(Math.sqrt(b) - Math.sqrt(a)) / px * DPR);
+      }
+    }
+    return densityFor(steps, ts);
+  }
+  // The measured density becomes the goal; the shown density follows it continuously (in log, with
+  // time constant DENS_TAU, every animation frame), so a jump d in the measurement is spread over about
+  // a second instead of landing at once. Only the very first measurement is applied at once (true).
+  const DENS_TAU = 0.5;
+  function applyDensity(target) {
+    if (densMed) aGoal = densMed;
+    if (!autoDens || !target) return false;
+    const first = !densAuto;
+    densAuto = target;
+    if (!first) return false;
+    density = densAuto * densMult();
+    $('densityOut').textContent = densityLabel();
+    return true;
+  }
+  const densityLabel = () => (autoDens ? `×${densMult().toFixed(2)}（${density.toPrecision(2)}）` : density.toFixed(3));
+  let expDensT = 0;
+  // rows of the picture being drawn that already hold this render's values (only those are
+  // recoloured while the density moves: the others still show the previous picture, scaled)
+  let rowDone = new Uint8Array(0), densPainted = 0, densPaintT = 0, densPaintMs = 0;
+  function repaintDoneRows() {
+    const t0 = performance.now();
+    for (let y = 0; y < H && y < rowDone.length;) {
+      if (!rowDone[y]) { y++; continue; }
+      let y1 = y;
+      while (y1 < H && rowDone[y1]) y1++;
+      colorRows(y, y1);
+      y = y1;
+    }
+    markPainted();
+    densPaintMs = performance.now() - t0;
+  }
+  // Colour phase = (sqrt(nu) - aShown) * density + psi, aShown = the median sqrt(nu) of the screen.
+  // sqrt(nu) runs into the thousands when deep, so with plain sqrt(nu) * density the slightest change
+  // of density swept every colour band along the spiral arms many times over ("a spinning top").
+  // Here a change of density pivots about the screen's middle value; a move of aShown changes psi
+  // with it, so for a fixed density the colours stay tied to nu (they move with the shapes while
+  // zooming). Pinning the colours to the screen instead (psi fixed) was tried and looked worse: the
+  // bands then slide across the turning shapes.
+  const colOff = () => psi - aShown * density;
+  function markPainted() { densPainted = density; offPainted = colOff(); }
+  function smoothDensity(dt, t) {
+    const k = 1 - Math.exp(-dt / DENS_TAU);
+    if (autoDens && densAuto) {
+      const goal = densAuto * densMult(), e = Math.log(goal / density);
+      if (e !== 0) {
+        density = Math.abs(e) < 1e-3 ? goal : density * Math.exp(e * k);
+        const lab = densityLabel(), o = $('densityOut');
+        if (o.textContent !== lab) o.textContent = lab;
+      }
+    }
+    if (aGoal && aGoal !== aShown) {
+      psi = aShown ? psi + (aGoal - aShown) * density : aGoal * density;   // same colours, new pivot
+      aShown = aGoal;
+      psi -= Math.floor(psi);
+    }
+    if (!densPainted) return;
+    if (exp && exp.active) return;   // the dive's map is coloured by its shader
+    // repaint the finished rows several times a second (less often when that is slow) when the
+    // colours moved: the slope (density) or the phase at the middle value
+    let dp = psi - (aShown * densPainted + offPainted);
+    dp -= Math.round(dp);
+    if (Math.abs(Math.log(density / densPainted)) < 2e-3 && Math.abs(dp) < 2e-3) return;
+    if (t - densPaintT < Math.max(50, 4 * densPaintMs)) return;
+    densPaintT = t;
+    repaintDoneRows();
   }
   function finishRender() {
     phase = 'idle';
@@ -1816,6 +2414,10 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     computeRefHint();
     if (autozoom && !dive) retarget();
     if (!renderParams.quick) lastDone = { scale: baseView.scale, maxIter: renderParams.maxIter, key: paramKey(), W, H };
+    // colour density from the picture: the new goal, followed smoothly by smoothDensity
+    rowDone.fill(1);
+    if (applyDensity(measurePicture())) { colorRows(0, H); markPainted(); }
+    if (!densPainted) markPainted();
     if (adaptIter() && !autozoom && autoReruns < 3) { autoReruns++; autoRerunPending = true; requestRender(0); }
     else probeBlack();
   }
@@ -1824,17 +2426,28 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   // quarter of the screen away from the centre, settles it at the cost of one orbit: if it escapes,
   // useRef raises the limit to match and the view is drawn again; if not, the view really is inside.
   // (The reference itself is no guide: at a dive's destination, a minibrot's nucleus, it never
-  // escapes while the pixels around it do.) Once per decade of depth.
+  // escapes while the pixels around it do.) Once per decade of depth; if the 4-times reference stays
+  // bounded too, once more at the longest reference (6 million iterations). Past the depth where the
+  // limit rule stops growing (1e105) escape times can run far beyond it: near a period-124387 minibrot
+  // at 1e187 they are about 730 000 against a rule of 103 000, which a 4-times probe (620 000) missed,
+  // so a jump there by coordinates stayed black (user's report, -0.5444929... -0.5005722..., 1.8e190).
+  // The long probes try two more corners of the screen: a probe pixel near a deep minibrot can stay
+  // bounded for 6 million iterations while the rest of the view escapes at 4-5.6 million (user's
+  // report, -1.7805807... +0.0111325..., 1.19e155: the minibrot sat in the upper half).
+  const PROBE_AT = [[0.25, 0.25], [-0.25, -0.25], [0.25, -0.25]];
   function probeBlack() {
     const r = lastRef;
     if (!renderParams.pert || !r || r.escaped || r.id !== renderParams.refId) return;
     const Ld = Math.floor(zoomL());
-    if (probeL === Ld) return;
+    if (probeL === Ld && probeN >= PROBE_AT.length) return;
     let all = 0, black = 0;
     for (let i = 0; i < vals.length; i += 7) { all++; if (vals[i] === -1) black++; }
     if (black < all * 0.95) return;
-    probeL = Ld; refBoost = 4; mainRef = null;
-    refHint = { cx: view.cx + 0.25 * W * view.scale, cy: view.cy + 0.25 * H * view.scale };
+    if (probeL !== Ld) { probeL = Ld; probeN = 0; }
+    probeN++;
+    refBoost = probeN === 1 ? 4 : 64; mainRef = null;
+    const [fx, fy] = PROBE_AT[probeN - 1];
+    refHint = { cx: view.cx + fx * W * view.scale, cy: view.cy + fy * H * view.scale };
     requestRender(0);
   }
   // Best next reference: the deepest pixel near the centre (an interior pixel if any,
@@ -1851,7 +2464,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     if (bx >= 0) refHint = { cx: baseView.cx + (bx + 0.5 - W / 2) * baseView.scale, cy: baseView.cy - (by + 0.5 - H / 2) * baseView.scale };
   }
   function recolor() {
-    if (exp && exp.active) { expRecolor(); return; }
+    if (exp && exp.active) { baseVersion++; return; }   // the map is coloured by its shader
     if (renderBusy || !baseView) { requestRender(0); return; }
     if (baseView.cx === view.cx && baseView.cy === view.cy && baseView.scale === view.scale) colorRows(0, H);
     else requestRender(0);
@@ -1907,6 +2520,16 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
      square. Every view centred on C at any zoom is a resampling of this strip (screen radius ->
      row, angle -> column), done on the GPU each frame. Rows are computed ahead of the camera into
      a ring buffer (2N rows); the zoom speed follows how fast rows arrive, so it never stalls. */
+  // The last minibrot of a shape tour, whose interior is known without iterating. Interior points
+  // never escape and each ran to the iteration limit (30 x the period, often over a million): near
+  // the end of a tour they were half of the screen and about half of the whole tour's computing
+  // time. Around its nucleus n, c' = (c - n) conj(dir) / size is the copy's own coordinate
+  // (c = n + c' / (beta lambda^2), see shapeRouteMain); a point whose c' is well inside the main
+  // cardioid (knownInside, in the workers) is inside the set. The map is linear only up to an
+  // error of about |c'|^2 x (this minibrot's size / the previous one's), up to a few % when the
+  // last shape is a shallow one (the jet, 10^-1.7); knownInside keeps a margin well above that.
+  // lnS: absolute ln of the size.
+  let inside = null;
   let exp = null, expSeq = 0, expGL = null, expGLFailed = false, useExpMap = true, skipPreview = false;
   const EXP_STD_L = 260;   // standard / exact quality: the map is used down to this depth (log10)
   const cornerR = (s) => 0.5 * Math.hypot(W, H) * s * 1.02;
@@ -1925,14 +2548,29 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const gl = c.getContext('webgl', { preserveDrawingBuffer: true, antialias: false, alpha: false });
       if (!gl) throw new Error('no webgl');
       const vs = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }';
+      // The map holds values, not colours: each texel is sqrt(nu) as 32-bit fixed point (16 fraction
+      // bits, big-endian in RGBA; all 255 = inside). The colour is made here, so a change of density
+      // or palette costs nothing but the next frame. sqrt(nu) * density is taken byte by byte with
+      // multipliers whose integer parts are dropped on the CPU (uM), which keeps the palette phase
+      // exact in float32 even when sqrt(nu) is in the thousands. The four nearest samples are
+      // coloured and blended (as linear filtering of a colour map did).
       const fs = `precision highp float;
-        uniform sampler2D uMap; uniform vec2 uRes; uniform float uA, uInvDelta, uHT;
+        uniform sampler2D uMap, uLut; uniform vec2 uRes, uSize; uniform float uA, uInvDelta;
+        uniform vec4 uM; uniform vec3 uIn; uniform float uOff;
+        vec3 col(vec2 ij) {
+          vec4 e = floor(texture2D(uMap, (ij + 0.5) / uSize) * 255.0 + 0.5);   // REPEAT wraps angle and ring buffer
+          if (e.r + e.g + e.b + e.a > 1019.5) return uIn;
+          float ph = fract(dot(e, uM) + uOff);
+          return texture2D(uLut, vec2((floor(ph * 2048.0) + 0.5) / 2048.0, 0.5)).rgb;
+        }
         void main() {
           vec2 p = gl_FragCoord.xy - 0.5 * uRes;          // pixels from the centre, y up = +Im
           float rp = max(length(p), 0.35);
-          float t = atan(p.y, p.x) / 6.28318530718;        // column (REPEAT wraps the angle)
-          float row = uA - log(rp) * uInvDelta;            // row = (ln R0 - ln(rp * scale)) / delta
-          gl_FragColor = texture2D(uMap, vec2(t, row / uHT));   // REPEAT also wraps the ring buffer
+          // column from the angle, row = (ln R0 - ln(rp * scale)) / delta; texel centres at +0.5
+          vec2 q = vec2(atan(p.y, p.x) / 6.28318530718 * uSize.x, uA - log(rp) * uInvDelta) - 0.5;
+          vec2 i0 = floor(q), f = q - i0;
+          vec3 c = mix(mix(col(i0), col(i0 + vec2(1.0, 0.0)), f.x), mix(col(i0 + vec2(0.0, 1.0)), col(i0 + vec2(1.0, 1.0)), f.x), f.y);
+          gl_FragColor = vec4(c, 1.0);
         }`;
       const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
       const prog = gl.createProgram();
@@ -1949,12 +2587,21 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      // the palette, LUT_N x 1, on unit 1
+      const lutTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, lutTex);
+      for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
       const U = {};
-      for (const n of ['uMap', 'uRes', 'uA', 'uInvDelta', 'uHT']) U[n] = gl.getUniformLocation(prog, n);
+      for (const n of ['uMap', 'uLut', 'uRes', 'uSize', 'uA', 'uInvDelta', 'uM', 'uIn', 'uOff']) U[n] = gl.getUniformLocation(prog, n);
       gl.uniform1i(U.uMap, 0);
-      expGL = { gl, canvas: c, U, texN: 0, texH: 0 };
+      gl.uniform1i(U.uLut, 1);
+      gl.uniform3f(U.uIn, INSIDE[0] / 255, INSIDE[1] / 255, INSIDE[2] / 255);
+      expGL = { gl, canvas: c, U, texN: 0, texH: 0, tex, lutTex, lutOf: null };
       return expGL;
     } catch (err) {
       expGLFailed = true;
@@ -2066,22 +2713,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const l2 = lnFirst / Math.LN2, Gj = l2 < -900 ? Math.floor(l2) : 0;
       w.busy = true;
       w.postMessage({ type: 'exp', gen: exp.gen, refId: ref.id, row0, rows, N: exp.N, lnR0: exp.lnR0 - Gj * Math.LN2, delta: exp.delta, G: Gj,
+        ...(inside && inside.dive === dive ? { inK: Gj * Math.LN2 - inside.lnS, inDir: inside.dir } : {}),
         maxIter, bla: useBla, cmax: Math.exp(lnFirst - Gj * Math.LN2) * 1.01, wasm: useWasm, simd: useSimd, interior: useInterior, dbl, cx: exp.cD.x, cy: exp.cD.y });
       exp.sched += rows;
     }
   }
-  function colorizeRing(ring) {
+  // a ring as the shader reads it: sqrt(nu) in 32-bit fixed point (16 fraction bits), 0xFFFFFFFF inside
+  function encodeRing(ring) {
     const N = exp.N, st = exp.store, out = exp.rgba;
     for (let k = 0, i = ring * N, o = ring * N * 4; k < N; k++, i++, o += 4) {
       const v = st[i];
-      if (v < 0) { out[o] = INSIDE[0]; out[o + 1] = INSIDE[1]; out[o + 2] = INSIDE[2]; }
-      else {
-        let t = Math.sqrt(v) * density;
-        t -= Math.floor(t);
-        const j = ((t * LUT_N) | 0) * 3;
-        out[o] = lut[j]; out[o + 1] = lut[j + 1]; out[o + 2] = lut[j + 2];
-      }
-      out[o + 3] = 255;
+      const V = v < 0 ? 0xFFFFFFFF : Math.min(0xFFFFFFFE, Math.floor(Math.sqrt(v) * 65536));
+      out[o] = V >>> 24; out[o + 1] = (V >>> 16) & 255; out[o + 2] = (V >>> 8) & 255; out[o + 3] = V & 255;
     }
   }
   function uploadRings(ring0, n) {
@@ -2099,7 +2742,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       const row = d.row0 + j, ring = row % HT;
       const src = d.buf.subarray(j * N, (j + 1) * N);
       for (let k = 0; k < N; k++) exp.store[ring * N + k] = src[k] === -2 ? -1 : src[k];
-      colorizeRing(ring);
+      encodeRing(ring);
       exp.got[ring] = row;
     }
     uploadRings(d.row0 % HT, d.rows);
@@ -2113,11 +2756,6 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       exp.t0 = now; exp.rowsSince = 0;
     }
   }
-  function expRecolor() {
-    for (let ring = 0; ring < exp.HT; ring++) if (exp.got[ring] >= 0) colorizeRing(ring);
-    uploadRings(0, exp.HT);
-    baseVersion++;
-  }
   function drawExp() {
     const g = expGL, gl = g.gl;
     if (g.canvas.width !== W || g.canvas.height !== H) { g.canvas.width = W; g.canvas.height = H; }
@@ -2126,7 +2764,18 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     gl.uniform2f(g.U.uRes, W, H);
     gl.uniform1f(g.U.uA, A - exp.HT * Math.floor(A / exp.HT));   // keep float32 small; REPEAT does the rest
     gl.uniform1f(g.U.uInvDelta, 1 / exp.delta);
-    gl.uniform1f(g.U.uHT, exp.HT);
+    gl.uniform2f(g.U.uSize, exp.N, exp.HT);
+    // palette phase of the fixed-point value R G B A (R * 2^8 + G + B / 2^8 + A / 2^16 = sqrt(nu)):
+    // the integer part of each byte's multiplier never matters, so it is dropped here in double
+    const fr = (x) => x - Math.floor(x);
+    gl.uniform4f(g.U.uM, fr(256 * density), fr(density), fr(density / 256), density / 65536);
+    gl.uniform1f(g.U.uOff, fr(colOff()));
+    if (g.lutOf !== lut) {
+      g.lutOf = lut;
+      gl.activeTexture(gl.TEXTURE1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, LUT_N, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, lut);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   // one frame of a dive drawn from the map
@@ -2170,6 +2819,9 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     const goal = Math.min(speed, cap) * brake;
     effSpeed += (goal - effSpeed) * (1 - Math.exp(-dt / (goal < effSpeed ? 0.6 : 1.5)));
     view.scale *= Math.pow(2, -dt * effSpeed);
+    // colour density goal from the rings on screen, twice a second (smoothDensity follows it)
+    const now = performance.now();
+    if (now - expDensT > 500) { expDensT = now; applyDensity(measureExp()); }
     pumpExp();
   }
 
@@ -2328,13 +2980,14 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
       }
     }
 
+    smoothDensity(dt, t);
     const expShown = exp && exp.active && exp.ready;
     renormScale();
     if (dirty && W && !(exp && exp.active)) { dirty = false; startRender(); }
 
     // draw only when the picture or the view changed (an idle page then costs almost nothing);
     // in power-saving mode, at most 30 frames per second
-    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
+    const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown ? density + ':' + colOff() : false},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
     const throttled = powerSave && t - lastDrawT < 30;
     if (sig !== drawnSig && !throttled) {
       drawnSig = sig; lastDrawT = t;
@@ -2511,7 +3164,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     anim = { px, py, logF: Math.log(e.shiftKey ? 3 : 1 / 3), t0: performance.now(), dur: 380, done: 0 };
   });
   window.addEventListener('keydown', (e) => {
-    if (e.target.closest('input, select, button, textarea')) return;
+    if (e.key === 'Escape' && !$('help').hidden) { closeHelp(); return; }
+    if (e.target.closest('input, select, button, textarea, #help')) return;
     if (e.key === ' ') { e.preventDefault(); if (autozoom) setAuto(false); else setAuto(true); }
     else if (e.key === '+' || e.key === '=') anim = { px: W / 2, py: H / 2, logF: Math.log(1 / 2), t0: performance.now(), dur: 300, done: 0 };
     else if (e.key === '-' || e.key === '_') anim = { px: W / 2, py: H / 2, logF: Math.log(2), t0: performance.now(), dur: 300, done: 0 };
@@ -2559,12 +3213,21 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     }
   }
   const diveNote = $('diveNote');
+  const shapeBtn = $('shapeTour'), shapeNote = $('shapeNote');
+  const shapeDefault = '形：' + SHAPES.map((g) => g.name).join('、') + '。押すたびに組み合わせが変わります（計算に数秒かかることがあります）。';
+  shapeNote.textContent = shapeDefault;
+  let shapeWorker = null, shapeRoute = null;
+  function stopShapeCalc() { if (shapeWorker) { shapeWorker.terminate(); shapeWorker = null; } }
   const diveDefault = diveNote.textContent;
   function markDive(i) {
     diveIdx = i;
     document.querySelectorAll('button.dive').forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
   }
-  function endDive() { if (dive) { stopExp(true); dive = null; target = null; markDive(-1); diveNote.textContent = diveDefault; } }
+  function endDive() {
+    stopShapeCalc();
+    if (shapeRoute) { shapeRoute = null; shapeBtn.setAttribute('aria-pressed', 'false'); shapeNote.textContent = shapeDefault; }
+    if (dive) { stopExp(true); dive = null; target = null; markDive(-1); diveNote.textContent = diveDefault; }
+  }
   function arrived() {
     const name = dive.name;
     target = null;
@@ -2572,9 +3235,14 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     setAuto(false);
     diveNote.textContent = `「${name}」に到着しました（×${fmtL(zoomL(), 2)}）。ここからは手動で潜ったり、ツアーを始めたりできます。`;
     markDive(-1);
+    if (shapeRoute) {
+      shapeNote.textContent = `到着しました。たどった形：${shapeRoute.names.join(' → ')}。最後のミニブロの周期は ${shapeRoute.r.period.toLocaleString()} です。もう一度押すと別の組み合わせを選びます。`;
+      shapeRoute = null;
+      shapeBtn.setAttribute('aria-pressed', 'false');
+    }
   }
-  function startDive(i) {
-    const d = DIVES[i];
+  function startDive(i) { startDiveWith(DIVES[i], i); }
+  function startDiveWith(d, i) {
     leaveJulia(false);
     setAuto(false);
     endDive();
@@ -2607,6 +3275,74 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
     b.append(t, sm);
     b.addEventListener('click', () => startDive(i));
     divesEl.append(b);
+  });
+
+  /* ================= Shape tour =================
+     A random route through minibrots nested in minibrots (shapeRouteMain), computed in a worker
+     (BigInt Newton iterations, about 0.1 to 5 seconds) and then followed as a dive. Near the last
+     minibrot escapes take up to ~30 times its period, so the period is kept under 130 000 (the
+     4 million iterations the dives end with). */
+  const SHAPE_MAX_PERIOD = 130000;
+  const shapeURL = URL.createObjectURL(new Blob([shapeRouteMain.toString(), `
+    onmessage = (e) => {
+      let t = 0;
+      const r = shapeRouteMain(e.data.shapes, e.data.opts, () => { const n = Date.now(); if (n - t > 400) { t = n; postMessage({ tick: 1 }); } });
+      postMessage({ result: r });
+    };`], { type: 'text/javascript' }));
+  function startShapeRoute(r) {
+    const names = r.order.map((i) => SHAPES[i].name);
+    // iteration limits: ~30 times the period of the next minibrot from the middle of each leg on,
+    // where its embedded Julia set appears and the escape times jump to its period
+    const tab = [[0, 0]];
+    let prevL = 0, prevP = 0;
+    for (const st of r.stages) {
+      const mid = (prevL + st.L) / 2;
+      tab.push([mid - 0.5, Math.min(4e6, 30 * prevP)], [mid + 0.5, Math.min(4e6, 30 * st.p)]);
+      prevL = st.L; prevP = st.p;
+    }
+    startDiveWith({ name: 'かたちめぐり：' + names.join(' → '), re: r.re, im: r.im, endL: r.L, iterTable: tab }, -1);
+    // r.L = -log10 of the last minibrot's size (1 / |beta lambda^2|); the dive centre is its nucleus
+    inside = { x: dive.x, y: dive.y, P: dive.P, lnS: -r.L * Math.LN10, dir: r.dir, dive };
+    shapeRoute = { r, names, text: '' };
+    shapeBtn.setAttribute('aria-pressed', 'true');
+    shapeStatus();
+  }
+  // which shape or minibrot comes next, from the depth
+  function shapeStatus() {
+    if (!shapeRoute || !dive) return;
+    const L = zoomL();
+    let prevL = 0, now = '';
+    for (const st of shapeRoute.r.stages) {
+      if (L < st.L - 0.2) {
+        const mid = (prevL + st.L) / 2, nm = st.shape >= 0 ? SHAPES[st.shape].name : '';
+        now = nm && L < mid + 1.5
+          ? `次は「${nm}」（×${fmtL(mid, 1)} 付近）`
+          : `次は周期 ${st.p.toLocaleString()} のミニブロ（×${fmtL(st.L, 1)}）`;
+        break;
+      }
+      prevL = st.L;
+    }
+    const text = `たどる形：${shapeRoute.names.join(' → ')}。${now}`;
+    if (text !== shapeRoute.text) { shapeRoute.text = text; shapeNote.textContent = text; }
+  }
+  setInterval(shapeStatus, 500);
+  shapeBtn.addEventListener('click', () => {
+    leaveJulia(false);
+    setAuto(false);
+    endDive();
+    $('preset').value = '0';
+    shapeBtn.setAttribute('aria-pressed', 'true');
+    shapeNote.textContent = '行き先を計算しています…';
+    const w = shapeWorker = new Worker(shapeURL), t0 = performance.now();
+    w.onmessage = (e) => {
+      if (w !== shapeWorker) return;
+      if (e.data.tick) { shapeNote.textContent = `行き先を計算しています（${((performance.now() - t0) / 1000).toFixed(0)} 秒）…`; return; }
+      stopShapeCalc();
+      const r = e.data.result;
+      if (r.error) { shapeBtn.setAttribute('aria-pressed', 'false'); shapeNote.textContent = '行き先の計算がうまくいきませんでした。もう一度押してください。'; return; }
+      startShapeRoute(r);
+    };
+    w.postMessage({ shapes: SHAPES.map(({ re, im, q, L, path }) => ({ re, im, q, L, path })), opts: { maxPeriod: SHAPE_MAX_PERIOD, maxSegs: 3 } });
   });
 
   $('kind-m').addEventListener('click', () => leaveJulia(true));
@@ -2712,8 +3448,20 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   palSel.addEventListener('change', () => { lut = buildLUT(PALETTES[+palSel.value]); paintSwatch(); recolor(); });
 
   const dens = $('density');
-  function syncDensity() { density = Math.pow(10, +dens.value / 2); $('densityOut').textContent = density.toFixed(3); }
+  // manual: the slider is the density; automatic: it multiplies the measured density (default = x1)
+  function syncDensity() {
+    density = autoDens && densAuto ? densAuto * densMult() : Math.pow(10, +dens.value / 2);
+    $('densityOut').textContent = densityLabel();
+    $('densLabel').textContent = autoDens ? '色の密度（自動に対する倍率）' : '色の密度';
+  }
   dens.addEventListener('input', () => { syncDensity(); recolor(); });
+  $('autoDens').checked = autoDens;
+  $('autoDens').addEventListener('change', (e) => {
+    autoDens = e.target.checked;
+    try { localStorage.setItem('mb.autoDens', autoDens ? '1' : '0'); } catch (_) {}
+    if (autoDens && !densAuto && vals.length > 1) densAuto = measurePicture();
+    syncDensity(); recolor();
+  });
 
   const it = $('iters');
   function syncIters() { iterMult = Math.pow(2, +it.value); $('itersOut').textContent = '×' + (iterMult < 1 ? iterMult.toFixed(2) : iterMult.toFixed(iterMult % 1 ? 2 : 0)); }
@@ -2797,6 +3545,80 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   const savedLook = store.get('look');
   setLook(savedLook ? savedLook === '1' : true);
   if (savedTab && $(savedTab) && !$(savedTab).hidden) selectTab(savedTab);
+
+
+  /* ================= Help window =================
+     A floating window, not modal: the panel stays usable, so a tutorial can be followed while it is
+     open. Opening it pauses automatic zoom. MathJax (SVG output, so no web fonts) is loaded the
+     first time the window opens, and each pane is typeset when it is first shown. */
+  const MATHJAX_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
+  const help = $('help'), helpBtn = $('helpBtn');
+  // until the help has been opened once, its button is highlighted
+  if (store.get('helpSeen') !== '1') { helpBtn.classList.add('first'); helpBtn.title = 'はじめての方は、ここで使い方を見られます'; }
+  const helpTabs = [...help.querySelectorAll('[role="tab"]')];
+  let mathState = 0;                    // 0 not loaded, 1 loading, 2 ready
+  const typeset = new Set();
+  function typesetVisible() {
+    if (mathState !== 2 || help.hidden) return;
+    for (const t of helpTabs) {
+      const pane = $(t.getAttribute('aria-controls'));
+      if (pane.hidden || typeset.has(pane.id)) continue;
+      typeset.add(pane.id);
+      window.MathJax.typesetPromise([pane]).catch(() => { $('mjNote').hidden = false; });
+    }
+  }
+  function loadMath() {
+    if (mathState) return;
+    mathState = 1;
+    window.MathJax = {
+      tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+      svg: { fontCache: 'global' },
+      options: { enableMenu: false },
+      startup: {
+        typeset: false,
+        ready() { window.MathJax.startup.defaultReady(); window.MathJax.startup.promise.then(() => { mathState = 2; typesetVisible(); }); },
+      },
+    };
+    const s = document.createElement('script');
+    s.src = MATHJAX_URL; s.async = true;
+    s.onerror = () => { $('mjNote').hidden = false; };
+    document.head.appendChild(s);
+  }
+  function selectHelpTab(id, focus) {
+    for (const t of helpTabs) {
+      const on = t.id === id;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+      if (on && focus) t.focus();
+    }
+    $('helpBody').scrollTop = 0;
+    typesetVisible();
+  }
+  helpTabs.forEach((t, i) => {
+    t.addEventListener('click', () => selectHelpTab(t.id));
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      selectHelpTab(helpTabs[(i + (e.key === 'ArrowRight' ? 1 : helpTabs.length - 1)) % helpTabs.length].id, true);
+    });
+  });
+  function openHelp() {
+    if (autozoom) setAuto(false);
+    if (helpBtn.classList.contains('first')) { helpBtn.classList.remove('first'); helpBtn.title = ''; store.set('helpSeen', '1'); }
+    help.hidden = false;
+    helpBtn.setAttribute('aria-expanded', 'true');
+    loadMath();
+    typesetVisible();
+    $('helpClose').focus();
+  }
+  function closeHelp() {
+    help.hidden = true;
+    helpBtn.setAttribute('aria-expanded', 'false');
+    helpBtn.focus();
+  }
+  helpBtn.addEventListener('click', () => (help.hidden ? openHelp() : closeHelp()));
+  $('helpClose').addEventListener('click', closeHelp);
 
   /* ================= Boot ================= */
   lut = buildLUT(PALETTES[0]);
