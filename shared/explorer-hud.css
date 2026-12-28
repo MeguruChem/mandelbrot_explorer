@@ -1,0 +1,29 @@
+/* Shared by both explorers: the coordinate readout (HUD) at the bottom right. */
+#hud {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  max-width: calc(100% - 32px);
+  pointer-events: none;
+}
+.hud-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hud-btn { pointer-events: auto; flex: none; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; font-family: var(--font-num); font-size: 15px; line-height: 1; color: var(--muted); background: rgba(255,255,255,0.06); border-radius: 6px; }
+.hud-btn:hover { color: var(--fg); }
+#hud.compact .hud-more { display: none; }
+#hud.compact .hud-status .k { display: none; }
+#hud.compact { padding: 6px 8px 6px 10px; }
+#hud .zoom { font-size: 20px; font-weight: 500; color: var(--fg); letter-spacing: -0.01em; }
+#hud .zoom sup { font-size: 12px; }
+#hud .k { color: var(--muted); display: inline-block; width: 5.2em; }
+#hud .coord { word-break: break-all; }
+#status { color: var(--accent); }

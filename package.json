@@ -4,7 +4,9 @@
   "description": "Mandelbrot set deep-zoom explorer and Mandelbulb viewer for the browser",
   "license": "MIT",
   "scripts": {
-    "build:wasm": "node tools/build-wasm.mjs"
+    "build:wasm": "node tools/build-wasm.mjs",
+    "build:shared": "node tools/build-shared.mjs",
+    "check:shared": "node tools/build-shared.mjs --check"
   },
   "devDependencies": {
     "assemblyscript": "0.27.29"

@@ -96,6 +96,8 @@ body { background: var(--bg); color: var(--fg); font-family: var(--font-ui); ove
 button, select { font: inherit; font-size: 13px; color: var(--fg); background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 7px; padding: 7px 11px; cursor: pointer; }
 button:hover, select:hover { border-color: rgba(255, 200, 180, 0.45); }
 button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* BEGIN shared/explorer-controls.css (generated: edit shared/explorer-controls.css, then npm run build:shared) */
+/* Shared by both explorers: buttons, selects, fields, sliders, check boxes, meters, notes. The colours come from the page's :root variables. */
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
 button.primary[aria-pressed="true"] { background: transparent; color: var(--accent); }
 button.ghost { background: transparent; border-color: transparent; padding: 4px 8px; color: var(--muted); white-space: nowrap; flex: none; }
@@ -114,6 +116,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .hint { font-size: 12px; line-height: 1.7; color: var(--muted); margin: 0; padding: 0; list-style: none; }
 .hint b { color: var(--fg); font-weight: 500; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
+/* END shared/explorer-controls.css */
 textarea { width: 100%; box-sizing: border-box; font-family: var(--font-num); font-size: 11.5px; line-height: 1.5; color: var(--fg); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 7px; padding: 8px; resize: vertical; word-break: break-all; }
 .dives { display: flex; flex-direction: column; gap: 6px; }
 button.dive { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 11px; }
@@ -124,6 +127,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 #coordMsg { font-size: 12px; color: var(--muted); min-height: 1em; }
 #coordMsg.err { color: var(--warn); }
 
+/* BEGIN shared/explorer-hud.css (generated: edit shared/explorer-hud.css, then npm run build:shared) */
+/* Shared by both explorers: the coordinate readout (HUD) at the bottom right. */
 #hud {
   position: absolute;
   right: max(16px, env(safe-area-inset-right, 0px));
@@ -152,6 +157,7 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
 #hud .k { color: var(--muted); display: inline-block; width: 5.2em; }
 #hud .coord { word-break: break-all; }
 #status { color: var(--accent); }
+/* END shared/explorer-hud.css */
 
 @media (max-width: 640px) {
   #panel {
@@ -182,6 +188,8 @@ button.dive[aria-pressed="true"] b { color: var(--accent); }
   * { transition: none !important; }
 }
 
+/* BEGIN shared/explorer-help.css (generated: edit shared/explorer-help.css, then npm run build:shared) */
+/* Shared by both explorers: the always-visible speed row, the help button and the help window, and the narrow-screen (phone) layout of the help. */
 /* Always-visible speed control (under the main buttons) */
 .speedrow { display: flex; align-items: center; gap: 10px; padding: 0 14px 12px; }
 .speedrow label { font-size: 11px; letter-spacing: 0.08em; color: var(--muted); white-space: nowrap; }
@@ -247,6 +255,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   .h-body { padding: 4px 16px 24px; }
   .speedrow { padding-bottom: 10px; }
 }
+/* END shared/explorer-help.css */
 </style>
 
 <div id="app">
@@ -855,15 +864,20 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     workers.push(w);
   }
 
-  /* ================= Big fixed-point numbers ================= */
+  // BEGIN shared/fixed.js (generated: edit shared/fixed.js, then npm run build:shared)
+  /* ================= Arbitrary precision helpers (BigInt fixed point) =================
+     A number x is held as the BigInt x * 2^P (P fraction bits). */
   const F64 = new Float64Array(1), U64 = new BigUint64Array(F64.buffer);
   function dblToFixed(d, P) {
     if (d === 0 || !isFinite(d)) return 0n;
     F64[0] = d;
-    const bits = U64[0], neg = (bits >> 63n) === 1n, ex = Number((bits >> 52n) & 0x7ffn);
+    const bits = U64[0];
+    const neg = (bits >> 63n) === 1n;
+    const ex = Number((bits >> 52n) & 0x7ffn);
     let mant = bits & 0xfffffffffffffn, e;
     if (ex === 0) e = -1074; else { mant |= 1n << 52n; e = ex - 1075; }
-    const s = e + P, r = s >= 0 ? mant << BigInt(s) : mant >> BigInt(-s);
+    const s = e + P;
+    const r = s >= 0 ? mant << BigInt(s) : mant >> BigInt(-s);
     return neg ? -r : r;
   }
   function bitLen(x) { const h = x.toString(16); return (h.length - 1) * 4 + (32 - Math.clz32(parseInt(h[0], 16))); }
@@ -883,11 +897,13 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   function decToFixed(s, P) {
     const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(s).trim());
     if (!m || (!m[2] && !m[3])) return null;
-    const digits = (m[2] || '') + (m[3] || ''), e10 = (m[4] ? parseInt(m[4], 10) : 0) - (m[3] || '').length;
+    const digits = (m[2] || '') + (m[3] || '');
+    const e10 = (m[4] ? parseInt(m[4], 10) : 0) - (m[3] || '').length;
     let v = BigInt(digits || '0') << BigInt(P);
     if (e10 >= 0) v *= 10n ** BigInt(e10); else v /= 10n ** BigInt(-e10);
     return m[1] === '-' ? -v : v;
   }
+  // END shared/fixed.js
   const shiftTo = (v, from, to) => (to >= from ? v << BigInt(to - from) : v >> BigInt(from - to));
 
   /* ================= The three fractals ================= */
@@ -964,8 +980,10 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     { name: '虹（色相環）', hsl: true },
     { name: 'モノクロ', stops: ['#000000', '#ffffff'] },
   ];
-  const LUT_N = 2048, INSIDE = [6, 5, 8];
-  let lut = new Uint8Array(LUT_N * 3);
+  // BEGIN shared/palette.js (generated: edit shared/palette.js, then npm run build:shared)
+  /* Colour lookup table: LUT_N colours along one cycle of a palette, either colour stops joined by
+     smoothstep (repeating, the last stop blends back into the first) or the hue wheel (hsl). */
+  const LUT_N = 2048;
   function hex(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
   function buildLUT(p) {
     const out = new Uint8Array(LUT_N * 3);
@@ -981,11 +999,16 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     }
     const st = p.stops.map(hex), k = st.length;
     for (let i = 0; i < LUT_N; i++) {
-      const t = i / LUT_N * k, j = Math.floor(t), f = t - j, a = st[j % k], b = st[(j + 1) % k], sf = f * f * (3 - 2 * f);
+      const t = i / LUT_N * k, j = Math.floor(t), f = t - j;
+      const a = st[j % k], b = st[(j + 1) % k];
+      const sf = f * f * (3 - 2 * f);
       for (let c = 0; c < 3; c++) out[i * 3 + c] = a[c] + (b[c] - a[c]) * sf;
     }
     return out;
   }
+  // END shared/palette.js
+  const INSIDE = [6, 5, 8];
+  let lut = new Uint8Array(LUT_N * 3);
 
   /* ================= State ================= */
   const canvas = $('view'), ctx = canvas.getContext('2d');
@@ -1354,15 +1377,24 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     baseVersion++;
   }
 
+  /* Automatic colour density: shared/density.js. This page's slider position of x1, and its pictures. */
+  const DENS_SLIDER0 = -1.6;
+  let autoDens = store.get('autoDens') !== '0';
+  // BEGIN shared/density.js (generated: edit shared/density.js, then npm run build:shared)
   /* ================= Automatic colour density =================
-     The colour is sqrt(nu) * density taken cyclically along the palette. How much density a view needs
-     varies by orders of magnitude with the place, so it can be set from the picture (as in the
-     Mandelbrot explorer): the per-pixel change of sqrt(nu) for the steepest 10% of neighbouring pixel
-     pairs (per CSS pixel) and the spread of sqrt(nu) over the screen (2nd..98th percentile). The density
-     is the smaller of 0.25 colour cycles per pixel on that steep 10% (more turns into "sand") and
-     4 cycles over the spread. The slider then multiplies it (its default position = x1). */
-  const DENS_SLIDER0 = -1.6, DENS_STEEP = 0.25, DENS_CYCLES = 4;
-  let autoDens = store.get('autoDens') !== '0', densAuto = 0;
+     The colour is sqrt(nu) * density taken cyclically along the palette (nu = smooth escape count).
+     How much density a view needs varies by orders of magnitude with the place (near an embedded Julia
+     set the values change fast from pixel to pixel; deeper, at its centre, the whole screen spans a
+     tiny range), so it can be set from the picture: the per-pixel change of sqrt(nu) for the steepest
+     10% of neighbouring pixel pairs (per CSS pixel) and the spread of sqrt(nu) over the screen
+     (2nd..98th percentile). The density is the smaller of 0.25 colour cycles per pixel on that steep
+     10% (more turns into "sand") and 4 cycles over the spread (more gives tight stripes; much less
+     shows nothing). The slider then multiplies it (its default position = x1).
+     The page provides: DENS_SLIDER0 (slider position of x1), autoDens, density, W, H, vals, $,
+     colorRows(y0, y1), densityPaused() (true while something else colours the screen) and
+     measurePicture() (calls densityFor with the picture's samples). */
+  const DENS_STEEP = 0.25, DENS_CYCLES = 4;
+  let densAuto = 0;
   let densMed = 0, aGoal = 0, aShown = 0, psi = 0, offPainted = 0;
   const densMult = () => Math.pow(10, (+$('density').value - DENS_SLIDER0) / 2);
   function densityFor(steps, ts) {
@@ -1372,22 +1404,13 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     const q = (a, f) => a[Math.min(a.length - 1, Math.floor(f * a.length))];
     const steep = q(steps, 0.9), spread = q(ts, 0.98) - q(ts, 0.02);
     densMed = q(ts, 0.5);   // middle value: the pivot of the colours (smoothDensity)
-    const d = Math.min(steep > 0 ? DENS_STEEP / steep : Infinity, spread > 0 ? DENS_CYCLES / spread : Infinity);
+    const dSteep = steep > 0 ? DENS_STEEP / steep : Infinity, dSpread = spread > 0 ? DENS_CYCLES / spread : Infinity;
+    const d = Math.min(dSteep, dSpread);
     return isFinite(d) ? Math.min(1e4, Math.max(1e-4, d)) : 0;
   }
-  function measurePicture() {
-    const D = Math.max(1, passes[passes.length - 1].grid || 1), steps = [], ts = [];
-    for (let y = 0; y < H; y += 3 * D) for (let x = 0; x + D < W; x += 3 * D) {
-      const a = vals[y * W + x], b = vals[y * W + x + D];
-      if (a >= 0) ts.push(Math.sqrt(a));
-      if (a >= 0 && b >= 0) steps.push(Math.abs(Math.sqrt(b) - Math.sqrt(a)) / D * DPR);
-    }
-    return densityFor(steps, ts);
-  }
-  const densityLabel = () => (autoDens ? `×${densMult().toFixed(2)}（${density.toPrecision(2)}）` : density.toFixed(3));
   // The measured density becomes the goal; the shown density follows it continuously (in log, with
-  // time constant DENS_TAU, every animation frame), so a jump in the measurement is spread over about
-  // a second. Only the very first measurement is applied at once (true).
+  // time constant DENS_TAU, every animation frame), so a jump d in the measurement is spread over about
+  // a second instead of landing at once. Only the very first measurement is applied at once (true).
   const DENS_TAU = 0.5;
   function applyDensity(target) {
     if (densMed) aGoal = densMed;
@@ -1399,6 +1422,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     $('densityOut').textContent = densityLabel();
     return true;
   }
+  const densityLabel = () => (autoDens ? `×${densMult().toFixed(2)}（${density.toPrecision(2)}）` : density.toFixed(3));
   // rows of the picture being drawn that already hold this render's values (only those are
   // recoloured while the density moves: the others still show the previous picture, scaled)
   let rowDone = new Uint8Array(0), densPainted = 0, densPaintT = 0, densPaintMs = 0;
@@ -1439,7 +1463,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
       psi -= Math.floor(psi);
     }
     if (!densPainted) return;
-    
+    if (densityPaused()) return;   // e.g. the Mandelbrot dive's map, coloured by its shader
     // repaint the finished rows several times a second (less often when that is slow) when the
     // colours moved: the slope (density) or the phase at the middle value
     let dp = psi - (aShown * densPainted + offPainted);
@@ -1448,6 +1472,17 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     if (t - densPaintT < Math.max(50, 4 * densPaintMs)) return;
     densPaintT = t;
     repaintDoneRows();
+  }
+  // END shared/density.js
+  const densityPaused = () => false;
+  function measurePicture() {
+    const D = Math.max(1, passes[passes.length - 1].grid || 1), steps = [], ts = [];
+    for (let y = 0; y < H; y += 3 * D) for (let x = 0; x + D < W; x += 3 * D) {
+      const a = vals[y * W + x], b = vals[y * W + x + D];
+      if (a >= 0) ts.push(Math.sqrt(a));
+      if (a >= 0 && b >= 0) steps.push(Math.abs(Math.sqrt(b) - Math.sqrt(a)) / D * DPR);
+    }
+    return densityFor(steps, ts);
   }
   function finishRender() {
     phase = 'idle';
@@ -1958,31 +1993,52 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   function syncSpeed() { speed = +sp.value; $('speedOut').textContent = `毎秒 ×${Math.pow(2, speed).toFixed(2)}`; }
   sp.addEventListener('input', syncSpeed);
 
-  // panels: collapse, tabs (the display options move into a fourth tab on narrow screens), HUD size
+  // BEGIN shared/panels.js (generated: edit shared/panels.js, then npm run build:shared)
+  /* ================= Panels =================
+     The main panel collapses to its header; its tabs work with the arrow keys. On narrow screens the
+     display options move from their own panel (top right) into a fourth tab of the bottom panel, and
+     the HUD starts compact, so nothing overlaps at the top of the screen. The HUD's button shrinks it
+     to zoom + status. Uses the page's $ and store. */
   const panel = $('panel'), toggle = $('toggle');
-  function setPanel(open) { panel.classList.toggle('collapsed', !open); toggle.setAttribute('aria-expanded', String(open)); toggle.textContent = open ? 'たたむ' : 'ひらく'; }
+  function setPanel(open) {
+    panel.classList.toggle('collapsed', !open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? 'たたむ' : 'ひらく';
+  }
   toggle.addEventListener('click', () => setPanel(panel.classList.contains('collapsed')));
+
   const tabs = [...document.querySelectorAll('#ptabs [role="tab"]')];
   function selectTab(id, focus) {
     for (const t of tabs) {
       const on = t.id === id;
-      t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
       $(t.getAttribute('aria-controls')).hidden = !on;
       if (on && focus) t.focus();
     }
     $('pbody').scrollTop = 0;
     store.set('tab', id);
   }
-  tabs.forEach((t) => {
+  tabs.forEach((t, i) => {
     t.addEventListener('click', () => selectTab(t.id));
     t.addEventListener('keydown', (e) => {
       const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      if (d) { e.preventDefault(); const vis = tabs.filter((x) => !x.hidden), j = vis.indexOf(t); selectTab(vis[(j + d + vis.length) % vis.length].id, true); }
+      if (d) {
+        e.preventDefault();
+        const vis = tabs.filter((x) => !x.hidden), j = vis.indexOf(t);
+        selectTab(vis[(j + d + vis.length) % vis.length].id, true);
+      }
     });
   });
+
   const look = $('look'), lookToggle = $('lookToggle');
-  function setLook(open) { look.classList.toggle('collapsed', !open); lookToggle.setAttribute('aria-expanded', String(open)); store.set('look', open ? '1' : '0'); }
+  function setLook(open) {
+    look.classList.toggle('collapsed', !open);
+    lookToggle.setAttribute('aria-expanded', String(open));
+    store.set('look', open ? '1' : '0');
+  }
   lookToggle.addEventListener('click', () => setLook(look.classList.contains('collapsed')));
+  // HUD: a small button shrinks it to zoom + status
   const hud = $('hud'), hudToggle = $('hudToggle');
   function setHud(open) {
     hud.classList.toggle('compact', !open);
@@ -1991,12 +2047,16 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     hudToggle.setAttribute('aria-label', open ? '座標表示を小さくする' : '座標表示を広げる');
   }
   hudToggle.addEventListener('click', () => { const open = hud.classList.contains('compact'); setHud(open); store.set('hud', open ? '1' : '0'); });
+
+  // Narrow screens: the display options move into a fourth tab of the bottom panel,
+  // and the HUD starts compact, so nothing overlaps at the top of the screen.
   const mq = window.matchMedia('(max-width: 640px)');
   const lookBody = $('lookBody'), paneLook = $('pane-look'), tabLook = $('tab-look');
   function applyNarrow(n) {
     const from = n ? lookBody : paneLook, to = n ? paneLook : lookBody;
     while (from.firstChild) to.appendChild(from.firstChild);
-    look.hidden = n; tabLook.hidden = !n;
+    look.hidden = n;
+    tabLook.hidden = !n;
     if (!n && tabLook.getAttribute('aria-selected') === 'true') selectTab('tab-explore');
     const savedHud = store.get('hud');
     setHud(savedHud ? savedHud === '1' : !n);
@@ -2006,14 +2066,17 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   if (mq.matches) setPanel(false);
   const savedLook = store.get('look');
   setLook(savedLook ? savedLook === '1' : true);
+  // END shared/panels.js
   const savedTab = store.get('tab');
   if (savedTab && $(savedTab) && !$(savedTab).hidden) selectTab(savedTab);
 
 
+  // BEGIN shared/help.js (generated: edit shared/help.js, then npm run build:shared)
   /* ================= Help window =================
      A floating window, not modal: the panel stays usable, so a tutorial can be followed while it is
      open. Opening it pauses automatic zoom. MathJax (SVG output, so no web fonts) is loaded the
-     first time the window opens, and each pane is typeset when it is first shown. */
+     first time the window opens, and each pane is typeset when it is first shown.
+     Uses the page's $, store, autozoom and setAuto. */
   const MATHJAX_URL = 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js';
   const help = $('help'), helpBtn = $('helpBtn');
   // until the help has been opened once, its button is highlighted
@@ -2082,6 +2145,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   }
   helpBtn.addEventListener('click', () => (help.hidden ? openHelp() : closeHelp()));
   $('helpClose').addEventListener('click', closeHelp);
+  // END shared/help.js
 
   /* ================= Boot ================= */
   lut = buildLUT(PALETTES[+palSel.value]);
