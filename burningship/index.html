@@ -888,11 +888,13 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     const r = sh > 0 ? Number(x >> BigInt(sh)) * Math.pow(2, sh - P) : Number(x) * Math.pow(2, -P);
     return neg ? -r : r;
   }
+  // rounded to the nearest last digit (truncating showed -0.6 as -0.5999, its double being -0.59999999...)
   function fixedToDec(x, P, digits) {
     const neg = x < 0n; if (neg) x = -x;
-    const Pb = BigInt(P), ip = x >> Pb, frac = x - (ip << Pb);
-    const f = (frac * 10n ** BigInt(digits)) >> Pb;
-    return (neg ? '-' : '+') + ip.toString() + '.' + f.toString().padStart(digits, '0');
+    const Pb = BigInt(P), D = 10n ** BigInt(digits);
+    const n = (x * D + (1n << Pb >> 1n)) >> Pb;          // |x| 10^digits, rounded
+    const ip = n / D, f = n - ip * D;
+    return (neg && n !== 0n ? '-' : '+') + ip.toString() + '.' + f.toString().padStart(digits, '0');
   }
   function decToFixed(s, P) {
     const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(s).trim());

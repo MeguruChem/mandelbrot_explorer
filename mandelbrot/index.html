@@ -1448,11 +1448,13 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     const r = sh > 0 ? Number(x >> BigInt(sh)) * Math.pow(2, sh - P) : Number(x) * Math.pow(2, -P);
     return neg ? -r : r;
   }
+  // rounded to the nearest last digit (truncating showed -0.6 as -0.5999, its double being -0.59999999...)
   function fixedToDec(x, P, digits) {
     const neg = x < 0n; if (neg) x = -x;
-    const Pb = BigInt(P), ip = x >> Pb, frac = x - (ip << Pb);
-    const f = (frac * 10n ** BigInt(digits)) >> Pb;
-    return (neg ? '-' : '+') + ip.toString() + '.' + f.toString().padStart(digits, '0');
+    const Pb = BigInt(P), D = 10n ** BigInt(digits);
+    const n = (x * D + (1n << Pb >> 1n)) >> Pb;          // |x| 10^digits, rounded
+    const ip = n / D, f = n - ip * D;
+    return (neg && n !== 0n ? '-' : '+') + ip.toString() + '.' + f.toString().padStart(digits, '0');
   }
   function decToFixed(s, P) {
     const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(String(s).trim());
@@ -1771,7 +1773,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     else if (window.matchMedia('(max-width: 640px)').matches || (navigator.hardwareConcurrency || 4) <= 4) quality = 'lite';
   } catch (_) {}
   let useBla = true, statIters = 0, statSkip = 0, lastSkipFrac = -1, lastPertMs = 0;
-  let dive = null, diveIdx = -1, iterFloor = 0, iterPow = 0, iterTable = null, returning = false;
+  let dive = null, iterFloor = 0, iterPow = 0, iterTable = null, returning = false;
   // Julia mode: c is fixed (taken from the Mandelbrot view centre) and the view is the z-plane.
   // Past DEEP_ZOOM it is rendered with perturbation like the Mandelbrot set (generic kernel ptGen / ptG).
   let julia = null;            // { cr, ci, reStr, imStr } while in Julia mode
@@ -1789,7 +1791,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   const MAX_L = 700;                                    // deepest zoom offered: 10^700
   function fmtL(L, digits) {
     const e = Math.floor(L), m = Math.pow(10, L - e);
-    return `${m.toFixed(digits)}e+${e}`;
+    return `${m.toFixed(digits)}e${e < 0 ? '' : '+'}${e}`;
   }
   function parseL(str) {
     const m = /^×?\s*([0-9]*\.?[0-9]+)(?:e\+?(-?\d+))?$/i.exec((str || '').trim());
@@ -2008,11 +2010,12 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     c.drawImage(base, dx, dy, W * k, H * k);
   }
   function paramKey() { return `${julia ? julia.cr + ',' + julia.ci : 'm'}|${dblOnly}|${useInterior}|${quality}`; }
-  function startRender() {
-    // Reuse the last finished picture when the view only moved (snapped to whole pixels) or only
-    // the iteration limit changed: shift the old values and compute just the pixels that are new.
-    // lastDone stays valid while such a picture is being completed (its other pixels are exact and
-    // the missing ones are marked -3), so moving again before it finishes still reuses it.
+  // Reuse the last finished picture when the view only moved (snapped to whole pixels) or only
+  // the iteration limit changed: shift the old values and compute just the pixels that are new.
+  // lastDone stays valid while such a picture is being completed (its other pixels are exact and
+  // the missing ones are marked -3), so moving again before it finishes still reuses it.
+  // Returns { dx, dy, maxIter } (old pixel = new pixel + (dx, dy)) or null.
+  function planReuse() {
     let reuse = null;
     const prev = lastDone && baseView && !autozoom && !anim && W === lastDone.W && H === lastDone.H && lastDone.key === paramKey() ? lastDone : null;
     if (prev && view.scale === prev.scale) {
@@ -2029,6 +2032,56 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
       if (k > 0.5 && k < 2 && ox < W / 3 && oy < H / 3) skipPreview = true;
     }
     if (!reuse) lastDone = null;
+    return reuse;
+  }
+  // the known-inside minibrot of a shape tour (see inside) in pixels from the screen centre (the
+  // anchor is the centre after rebaseAnchor), for the workers to skip its interior
+  function insideParams() {
+    if (!inside || julia) return null;
+    const lnRpx = inside.lnS - G * Math.LN2 - Math.log(view.scale);   // ln of its size in pixels
+    if (!(lnRpx > 0 && lnRpx < 30)) return null;
+    const d = P - inside.P;
+    const kx = d >= 0 ? inside.x << BigInt(d) : inside.x >> BigInt(-d);
+    const ky = d >= 0 ? inside.y << BigInt(d) : inside.y >> BigInt(-d);
+    const X = fixedToDbl(kx - anchor.x, P + G) / view.scale, Y = -fixedToDbl(ky - anchor.y, P + G) / view.scale, R = 2 * Math.exp(lnRpx);
+    return Math.abs(X) < W + R && Math.abs(Y) < H + R ? { inX: X, inY: Y, inK: -lnRpx, inDir: inside.dir } : null;
+  }
+  // a pass = sample grid + interpolation tolerance (in palette cycles; Infinity = interpolate all)
+  function planPasses(pert, quick) {
+    const qg = pert ? (DPR >= 2 ? 3 : 2) : (DPR >= 2 || W * H > 2.5e6 ? 2 : 1);
+    // final pass: interpolate a cell when (distance estimate x factor) covers it. 1/4 would be Koebe's
+    // guaranteed bound but leaves almost nothing to interpolate when deep; 1 measured as visually
+    // lossless at about 2x. At shallow zoom (plain double) the extra derivative costs more than it saves.
+    let finalTol = { exact: 0, std: 1, lite: 4, high: 1 }[quality];
+    if (!pert && (quality === 'std' || quality === 'high')) finalTol = 0;
+    // while zooming: one coarse pass. When paused: preview, then progressively finer passes
+    // (lite: x4 then x1, so a paused lite view still sharpens to the standard result).
+    const list = quick ? [{ grid: quality === 'lite' ? qg + 1 : qg, tol: Infinity }]
+      : [{ grid: 4, tol: Infinity }, finalTol ? { grid: 4, tol: finalTol } : { grid: 1, tol: 0 }];
+    if (!quick && quality === 'lite' && pert) list.push({ grid: 4, tol: 1 });
+    if (skipPreview && !quick && list.length > 1) list.shift();
+    skipPreview = false;
+    return list;
+  }
+  // shift the old values by the reuse offset; -3 marks the pixels still to compute
+  function applyReuse(reuse) {
+    const nv = new Float32Array(W * H).fill(-3), { dx, dy } = reuse;
+    const x0 = Math.max(0, -dx), x1 = Math.min(W, W - dx);
+    for (let y = 0; y < H; y++) {
+      const sy = y + dy;
+      if (sy < 0 || sy >= H || x1 <= x0) continue;
+      nv.set(vals.subarray(sy * W + x0 + dx, sy * W + x1 + dx), y * W + x0);
+    }
+    const nm = renderParams.maxIter, om = reuse.maxIter;
+    let lowered = false;
+    if (nm < om) { for (let i = 0; i < nv.length; i++) if (nv[i] >= nm) { nv[i] = -1; lowered = true; } }
+    else if (nm > om) { for (let i = 0; i < nv.length; i++) if (nv[i] === -1) nv[i] = -3; }
+    vals = nv;
+    lastDone.maxIter = nm;
+    if (lowered) colorRows(0, H);
+  }
+  function startRender() {
+    const reuse = planReuse();
     if (!autoRerunPending) autoReruns = 0;
     autoRerunPending = false;
     rebaseAnchor();
@@ -2045,32 +2098,10 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     const pert = !dblOnly && Lz >= Math.log10(DEEP_ZOOM);
     renderParams = { cx: 0, cy: 0, absX: anchorD.x, absY: anchorD.y, scale: view.scale, maxIter: maxIterFor(Lz), pert, G, critId: 0, refId: 0, ox: 0, oy: 0, wasm: useWasm, simd: useSimd, interior: useInterior,
       julia: !!julia, jcr: julia ? julia.cr : 0, jci: julia ? julia.ci : 0 };
-    if (inside && !julia) {
-      // the minibrot in pixels from the screen centre (the anchor is the centre after rebaseAnchor)
-      const lnRpx = inside.lnS - G * Math.LN2 - Math.log(view.scale);   // ln of its size in pixels
-      if (lnRpx > 0 && lnRpx < 30) {
-        const d = P - inside.P;
-        const kx = d >= 0 ? inside.x << BigInt(d) : inside.x >> BigInt(-d);
-        const ky = d >= 0 ? inside.y << BigInt(d) : inside.y >> BigInt(-d);
-        const X = fixedToDbl(kx - anchor.x, P + G) / view.scale, Y = -fixedToDbl(ky - anchor.y, P + G) / view.scale, R = 2 * Math.exp(lnRpx);
-        if (Math.abs(X) < W + R && Math.abs(Y) < H + R) Object.assign(renderParams, { inX: X, inY: Y, inK: -lnRpx, inDir: inside.dir });
-      }
-    }
+    const ins = insideParams();
+    if (ins) Object.assign(renderParams, ins);
     const quick = autozoom || anim;
-    // a pass = sample grid + interpolation tolerance (in palette cycles; Infinity = interpolate all)
-    const qg = pert ? (DPR >= 2 ? 3 : 2) : (DPR >= 2 || W * H > 2.5e6 ? 2 : 1);
-    // final pass: interpolate a cell when (distance estimate x factor) covers it. 1/4 would be Koebe's
-    // guaranteed bound but leaves almost nothing to interpolate when deep; 1 measured as visually
-    // lossless at about 2x. At shallow zoom (plain double) the extra derivative costs more than it saves.
-    let finalTol = { exact: 0, std: 1, lite: 4, high: 1 }[quality];
-    if (!pert && (quality === 'std' || quality === 'high')) finalTol = 0;
-    // while zooming: one coarse pass. When paused: preview, then progressively finer passes
-    // (lite: x4 then x1, so a paused lite view still sharpens to the standard result).
-    passes = quick ? [{ grid: quality === 'lite' ? qg + 1 : qg, tol: Infinity }]
-      : [{ grid: 4, tol: Infinity }, finalTol ? { grid: 4, tol: finalTol } : { grid: 1, tol: 0 }];
-    if (!quick && quality === 'lite' && pert) passes.push({ grid: 4, tol: 1 });
-    if (skipPreview && !quick && passes.length > 1) passes.shift();
-    skipPreview = false;
+    passes = planPasses(pert, quick);
     renderParams.dens = density;
     if (rowDone.length !== H) rowDone = new Uint8Array(H); else rowDone.fill(0);
     passIdx = 0;
@@ -2080,21 +2111,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     for (const ps of passes) totalStrips += Math.ceil(H / stripRows(ps.grid));
     renderParams.quick = !!quick;
     if (reuse) {
-      // new pixel (x, y) is old pixel (x + dx, y + dy); -3 marks pixels still to compute
-      const nv = new Float32Array(W * H).fill(-3), { dx, dy } = reuse;
-      const x0 = Math.max(0, -dx), x1 = Math.min(W, W - dx);
-      for (let y = 0; y < H; y++) {
-        const sy = y + dy;
-        if (sy < 0 || sy >= H || x1 <= x0) continue;
-        nv.set(vals.subarray(sy * W + x0 + dx, sy * W + x1 + dx), y * W + x0);
-      }
-      const nm = renderParams.maxIter, om = reuse.maxIter;
-      let lowered = false;
-      if (nm < om) { for (let i = 0; i < nv.length; i++) if (nv[i] >= nm) { nv[i] = -1; lowered = true; } }
-      else if (nm > om) { for (let i = 0; i < nv.length; i++) if (nv[i] === -1) nv[i] = -3; }
-      vals = nv;
-      lastDone.maxIter = nm;
-      if (lowered) colorRows(0, H);
+      applyReuse(reuse);
       passes = [{ grid: 1, tol: 0, reuse: true }];
       totalStrips = Math.ceil(H / 16);
     }
@@ -2160,7 +2177,10 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
         refFloor = { n: need, L: zoomL() };
         renderParams.maxIter = need;
         // a reused picture keeps its old "no escape" pixels: with the higher limit they are unknown
-        if (passes[0] && passes[0].reuse) for (let i = 0; i < vals.length; i++) if (vals[i] === -1) vals[i] = -3;
+        if (passes[0] && passes[0].reuse) {
+          for (let i = 0; i < vals.length; i++) if (vals[i] === -1) vals[i] = -3;
+          if (lastDone) lastDone.maxIter = need;   // what the picture is computed with from now on
+        }
       }
     }
     renderParams.refId = r.id;
@@ -2958,6 +2978,58 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   }
 
   /* ================= Main loop ================= */
+  // one frame of automatic zoom: a dive (with the exponential map or the normal renderer), or
+  // the tour / boundary-following / straight modes
+  function autoStep(dt) {
+    if (atLimit()) {
+      setAuto(false);
+      limitHit = true;
+    } else if (dive && useExpMap && !dive.noExp) {
+      expStep(dt);
+    } else if (dive) {
+      target = diveOffset();
+      if (returnToTarget(dt)) {
+        // the view was moved away while paused: zoom out and head back first
+      } else if (zoomL() >= dive.endL) {
+        arrived();
+      } else {
+        const px = (target.cx - view.cx) / view.scale + W / 2;
+        const py = -(target.cy - view.cy) / view.scale + H / 2;
+        zoomAtPx(px, py, zoomFactor(dt));
+        const a = 1 - Math.exp(-dt * 2.5);
+        view.cx += (target.cx - view.cx) * a;
+        view.cy += (target.cy - view.cy) * a;
+        if (!renderBusy) dirty = true;
+      }
+    } else if (mode !== 'straight' && target && returnToTarget(dt)) {
+      // heading back to the tour's target after looking around
+    } else {
+      view.scale *= zoomFactor(dt);
+      if (mode !== 'straight' && target) {
+        const a = 1 - Math.exp(-dt * 2.2);
+        view.cx += (target.cx - view.cx) * a;
+        view.cy += (target.cy - view.cy) * a;
+      }
+      if (!renderBusy) dirty = true;
+    }
+  }
+  // the tour's or dive's target: a ring with four ticks
+  function drawTargetMark() {
+    const px = (target.cx - view.cx) / view.scale + W / 2;
+    const py = -(target.cy - view.cy) / view.scale + H / 2;
+    const r = 9 * DPR;
+    ctx.save();
+    ctx.lineWidth = 1.5 * DPR;
+    ctx.strokeStyle = 'rgba(240,178,71,0.95)';
+    ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(px - r * 1.8, py); ctx.lineTo(px - r * 0.6, py);
+    ctx.moveTo(px + r * 0.6, py); ctx.lineTo(px + r * 1.8, py);
+    ctx.moveTo(px, py - r * 1.8); ctx.lineTo(px, py - r * 0.6);
+    ctx.moveTo(px, py + r * 0.6); ctx.lineTo(px, py + r * 1.8);
+    ctx.stroke();
+    ctx.restore();
+  }
   let lastT = performance.now(), drawnSig = '', lastDrawT = 0, baseVersion = 0;
   function frame(t) {
     const dt = Math.min(0.1, (t - lastT) / 1000);
@@ -2971,39 +3043,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
       if (p >= 1) { anim = null; requestRender(0); }
     }
 
-    if (autozoom) {
-      if (atLimit()) {
-        setAuto(false);
-        limitHit = true;
-      } else if (dive && useExpMap && !dive.noExp) {
-        expStep(dt);
-      } else if (dive) {
-        target = diveOffset();
-        if (returnToTarget(dt)) {
-          // the view was moved away while paused: zoom out and head back first
-        } else if (zoomL() >= dive.endL) {
-          arrived();
-        } else {
-          const px = (target.cx - view.cx) / view.scale + W / 2;
-          const py = -(target.cy - view.cy) / view.scale + H / 2;
-          zoomAtPx(px, py, zoomFactor(dt));
-          const a = 1 - Math.exp(-dt * 2.5);
-          view.cx += (target.cx - view.cx) * a;
-          view.cy += (target.cy - view.cy) * a;
-          if (!renderBusy) dirty = true;
-        }
-      } else if (mode !== 'straight' && target && returnToTarget(dt)) {
-        // heading back to the tour's target after looking around
-      } else {
-        view.scale *= zoomFactor(dt);
-        if (mode !== 'straight' && target) {
-          const a = 1 - Math.exp(-dt * 2.2);
-          view.cx += (target.cx - view.cx) * a;
-          view.cy += (target.cy - view.cy) * a;
-        }
-        if (!renderBusy) dirty = true;
-      }
-    }
+    if (autozoom) autoStep(dt);
 
     smoothDensity(dt, t);
     const expShown = exp && exp.active && exp.ready;
@@ -3011,7 +3051,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     if (dirty && W && !(exp && exp.active)) { dirty = false; startRender(); }
 
     // draw only when the picture or the view changed (an idle page then costs almost nothing);
-    // in power-saving mode, at most 30 frames per second
+    // in power-saving mode, a frame at most every 30 ms (about 33 per second)
     const sig = `${view.cx},${view.cy},${view.scale},${baseVersion},${expShown ? density + ':' + colOff() : false},${autozoom},${target ? target.cx + ',' + target.cy : ''},${W},${H}`;
     const throttled = powerSave && t - lastDrawT < 30;
     if (sig !== drawnSig && !throttled) {
@@ -3020,22 +3060,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     }
     const drawn = drawnSig === sig && lastDrawT === t;
 
-    if (drawn && !expShown && (dive || mode !== 'straight') && autozoom && target) {
-      const px = (target.cx - view.cx) / view.scale + W / 2;
-      const py = -(target.cy - view.cy) / view.scale + H / 2;
-      const r = 9 * DPR;
-      ctx.save();
-      ctx.lineWidth = 1.5 * DPR;
-      ctx.strokeStyle = 'rgba(240,178,71,0.95)';
-      ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(px - r * 1.8, py); ctx.lineTo(px - r * 0.6, py);
-      ctx.moveTo(px + r * 0.6, py); ctx.lineTo(px + r * 1.8, py);
-      ctx.moveTo(px, py - r * 1.8); ctx.lineTo(px, py - r * 0.6);
-      ctx.moveTo(px, py + r * 0.6); ctx.lineTo(px, py + r * 1.8);
-      ctx.stroke();
-      ctx.restore();
-    }
+    if (drawn && !expShown && (dive || mode !== 'straight') && autozoom && target) drawTargetMark();
 
     updateHud();
     requestAnimationFrame(frame);
@@ -3059,6 +3084,32 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   }
   const short = (s) => s.length > 30 ? s.slice(0, 28) + '…' : s;
   function setText(el, s) { if (el.textContent !== s) el.textContent = s; }
+  // the explanation under the depth bar: how the view is being computed, and how far it can go
+  function precisionNote(pert, left, deep) {
+    let note, warn = false;
+    if (julia && !pert && !dblOnly) {
+      note = 'ジュリア集合（c を固定し、初期値 z₀ を画面の位置にする）を double で直接計算しています。倍率が 10¹⁰ を超えると摂動論に切り替わります。';
+    } else if (julia && pert && lastRef) {
+      note = `ジュリア集合を摂動論で計算しています。参照点からの軌道（${(lastRef.len - 1).toLocaleString('ja-JP')} 回）と、軌道の乗り換え先にする 0 からの軌道（c のマンデルブロ軌道）の2本を ${P} bit の多倍長で計算し、各ピクセルは差だけを double で追っています（${wasmUsed ? 'WebAssembly' : 'JavaScript'} で計算）。` + (deep ? ' 差が double の指数の範囲より小さい間は、「double × 2のk乗」の形で持っています。' : '') + ` 停止する深さまであと約 10^${left.toFixed(0)} 倍。`;
+    } else if (dblOnly) {
+      if (left <= 0) { warn = true; note = 'double精度の限界を超えました。隣り合うピクセルの座標差を64bit浮動小数点で表せないため、画像がブロック状に崩れています。チェックを外すと摂動論で描き直します。'; }
+      else note = `doubleだけで計算しています。限界まであと約 10^${left.toFixed(1)} 倍です。`;
+    } else if (limitHit || left <= 0) {
+      warn = true;
+      note = `ここで止まります（約10^${MAX_L} 倍）。これより先は参照軌道の桁数と反復回数が大きくなりすぎるため、上限にしています。`;
+    } else if (pert && lastRef) {
+      note = `参照点1つの軌道を ${lastRef.P} bit の多倍長整数で ${(lastRef.len - 1).toLocaleString('ja-JP')} 回反復し（${Math.round(lastRef.ms)} ms）、各ピクセルは参照軌道との差だけを double で計算しています。` +
+        (lastSkipFrac >= 0 ? ` BLAで反復の ${(lastSkipFrac * 100).toFixed(1)}% をまとめて飛ばしました（1枚 ${Math.round(lastPertMs)} ms）。` : (useBla ? '' : ` BLAはオフです（1枚 ${Math.round(lastPertMs)} ms）。`)) +
+        (glitchCount ? ` 直近の描画では ${glitchCount.toLocaleString('ja-JP')} 画素のグリッチを別の参照点で計算し直しました。` : '') +
+        (deep ? ` 倍率が double の指数の範囲（約10³⁰⁸）を超えているので、各ピクセルの差は「double × 2のk乗」の形で持ち、${wasmUsed ? 'WebAssembly' : 'JavaScript'} で計算しています。` : '') +
+        ` 停止する深さまであと約 10^${left.toFixed(0)} 倍。`;
+    } else if (pert) {
+      note = '摂動論に切り替えました。参照軌道を計算しています。';
+    } else {
+      note = `今は double で直接計算しています。倍率が 10¹⁰ を超えると、多倍長の参照軌道を使う摂動論に自動で切り替わります（最大で約 10^${MAX_L} 倍）。`;
+    }
+    return { note, warn };
+  }
   function updateHud() {
     if ((hudTick++ & 3) !== 0) return;
     const Lz = zoomL();
@@ -3099,28 +3150,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     const deep = G < 0;
     setText($('engineOut'), (julia ? 'ジュリア・' : '') + (dblOnly ? 'doubleのみ' : pert ? (useBla ? '摂動論＋BLA' : '摂動論') + (deep ? '＋拡張指数' : '') : 'double'));
 
-    let note, warn = false;
-    if (julia && !pert && !dblOnly) {
-      note = 'ジュリア集合（c を固定し、初期値 z₀ を画面の位置にする）を double で直接計算しています。倍率が 10¹⁰ を超えると摂動論に切り替わります。';
-    } else if (julia && pert && lastRef) {
-      note = `ジュリア集合を摂動論で計算しています。参照点からの軌道（${(lastRef.len - 1).toLocaleString('ja-JP')} 回）と、軌道の乗り換え先にする 0 からの軌道（c のマンデルブロ軌道）の2本を ${P} bit の多倍長で計算し、各ピクセルは差だけを double で追っています（${wasmUsed ? 'WebAssembly' : 'JavaScript'} で計算）。` + (deep ? ' 差が double の指数の範囲より小さい間は、「double × 2のk乗」の形で持っています。' : '') + ` 停止する深さまであと約 10^${left.toFixed(0)} 倍。`;
-    } else if (dblOnly) {
-      if (left <= 0) { warn = true; note = 'double精度の限界を超えました。隣り合うピクセルの座標差を64bit浮動小数点で表せないため、画像がブロック状に崩れています。チェックを外すと摂動論で描き直します。'; }
-      else note = `doubleだけで計算しています。限界まであと約 10^${left.toFixed(1)} 倍です。`;
-    } else if (limitHit || left <= 0) {
-      warn = true;
-      note = `ここで止まります（約10^${MAX_L} 倍）。これより先は参照軌道の桁数と反復回数が大きくなりすぎるため、上限にしています。`;
-    } else if (pert && lastRef) {
-      note = `参照点1つの軌道を ${lastRef.P} bit の多倍長整数で ${(lastRef.len - 1).toLocaleString('ja-JP')} 回反復し（${Math.round(lastRef.ms)} ms）、各ピクセルは参照軌道との差だけを double で計算しています。` +
-        (lastSkipFrac >= 0 ? ` BLAで反復の ${(lastSkipFrac * 100).toFixed(1)}% をまとめて飛ばしました（1枚 ${Math.round(lastPertMs)} ms）。` : (useBla ? '' : ` BLAはオフです（1枚 ${Math.round(lastPertMs)} ms）。`)) +
-        (glitchCount ? ` 直近の描画では ${glitchCount.toLocaleString('ja-JP')} 画素のグリッチを別の参照点で計算し直しました。` : '') +
-        (deep ? ` 倍率が double の指数の範囲（約10³⁰⁸）を超えているので、各ピクセルの差は「double × 2のk乗」の形で持ち、${wasmUsed ? 'WebAssembly' : 'JavaScript'} で計算しています。` : '') +
-        ` 停止する深さまであと約 10^${left.toFixed(0)} 倍。`;
-    } else if (pert) {
-      note = '摂動論に切り替えました。参照軌道を計算しています。';
-    } else {
-      note = `今は double で直接計算しています。倍率が 10¹⁰ を超えると、多倍長の参照軌道を使う摂動論に自動で切り替わります（最大で約 10^${MAX_L} 倍）。`;
-    }
+    const { note, warn } = precisionNote(pert, left, deep);
     const pn = $('precNote');
     setText(pn, note);
     pn.classList.toggle('warn', warn);
@@ -3186,7 +3216,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('help').hidden) { closeHelp(); return; }
     if (e.target.closest('input, select, button, textarea, #help')) return;
-    if (e.key === ' ') { e.preventDefault(); if (autozoom) setAuto(false); else setAuto(true); }
+    if (e.key === ' ') { e.preventDefault(); setAuto(!autozoom); }
     else if (e.key === '+' || e.key === '=') anim = { px: W / 2, py: H / 2, logF: Math.log(1 / 2), t0: performance.now(), dur: 300, done: 0 };
     else if (e.key === '-' || e.key === '_') anim = { px: W / 2, py: H / 2, logF: Math.log(2), t0: performance.now(), dur: 300, done: 0 };
     else if (e.key.startsWith('Arrow')) {
@@ -3240,7 +3270,6 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
   function stopShapeCalc() { if (shapeWorker) { shapeWorker.terminate(); shapeWorker = null; } }
   const diveDefault = diveNote.textContent;
   function markDive(i) {
-    diveIdx = i;
     document.querySelectorAll('button.dive').forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
   }
   function endDive() {
@@ -3384,7 +3413,7 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
 
   $('kind-m').addEventListener('click', () => leaveJulia(true));
   $('kind-j').addEventListener('click', () => enterJulia());
-  $('auto').addEventListener('click', () => { if (autozoom) { setAuto(false); } else setAuto(true); });
+  $('auto').addEventListener('click', () => setAuto(!autozoom));
   $('reset').addEventListener('click', () => { endDive(); setAuto(false); if (julia) { goToStrings('0', '0', Math.log10(0.9)); $('preset').value = '0'; return; } goToStrings('-0.6', '0', 0); $('preset').value = '0'; });
 
   const MODE_NOTES = {
@@ -3452,27 +3481,30 @@ kbd { font-family: var(--font-num); font-size: 11.5px; padding: 1px 6px; border:
     try { navigator.clipboard.writeText(text).then(done, fail); } catch (_) { fail(); }
   });
   $('goCoord').addEventListener('click', () => {
+    // everything is checked before anything changes, so a typo leaves the view (and the mode) as it was
     const parts = coordIn.value.trim().split(/[\s,]+/).filter(Boolean);
+    const isNum = (str) => decToFixed(str, 64) !== null;
     if (parts[0] && parts[0].toLowerCase() === 'julia') {
       // julia <c re> <c im> <z re> <z im> [zoom]
-      const cr = Number(parts[1]), ci = Number(parts[2]), zoomJ = parts[5] ? parseL(parts[5]) : Math.log10(0.9);
+      const zoomJ = parts[5] ? parseL(parts[5]) : Math.log10(0.9);
+      if (parts.length < 5 || !parts.slice(1, 5).every(isNum) || !isFinite(zoomJ)) { say('ジュリア集合の形式: julia c実部 c虚部 中心実部 中心虚部 倍率', true); return; }
       const Pc = Math.max(128, Math.ceil(Math.max(parts[1].length, parts[2].length) * 3.33) + 64);
       const bx = decToFixed(parts[1], Pc), by = decToFixed(parts[2], Pc);
-      if (!isFinite(cr) || !isFinite(ci) || parts.length < 5 || bx === null || by === null) { say('ジュリア集合の形式: julia c実部 c虚部 中心実部 中心虚部 倍率', true); return; }
       endDive(); setAuto(false);
       if (!julia) savedMandel = { x: anchor.x + dblToFixed(view.cx, P + G), y: anchor.y + dblToFixed(view.cy, P + G), P, zoom: zoomL(), mode };
-      julia = { cr, ci, reStr: parts[1], imStr: parts[2], bx, by, bP: Pc };
+      julia = { cr: Number(parts[1]), ci: Number(parts[2]), reStr: parts[1], imStr: parts[2], bx, by, bP: Pc };
       critRef = null;
-      if (goToStrings(parts[3], parts[4], zoomJ)) say('ジュリア集合のその場所へ移動しました。'); else say('数値として読めませんでした。', true);
+      goToStrings(parts[3], parts[4], zoomJ);
+      say('ジュリア集合のその場所へ移動しました。');
       syncSetKind();
       return;
     }
-    leaveJulia(false);
     if (parts.length < 2) { say('実部と虚部を空白か改行で区切って入れてください。倍率は省略できます。', true); return; }
     const zoomL0 = parts[2] ? parseL(parts[2]) : 0;
-    endDive(); setAuto(false);
-    if (goToStrings(parts[0], parts[1], zoomL0)) say('移動しました。');
-    else say('数値として読めませんでした。例: -0.7436 0.1318 1e8', true);
+    if (!isNum(parts[0]) || !isNum(parts[1]) || !isFinite(zoomL0)) { say('数値として読めませんでした。例: -0.7436 0.1318 1e8', true); return; }
+    leaveJulia(false); endDive(); setAuto(false);
+    goToStrings(parts[0], parts[1], zoomL0);
+    say('移動しました。');
   });
 
   const palSel = $('palette');
